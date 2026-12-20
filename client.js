@@ -82,7 +82,19 @@ function render() {
     h('div', { class: 'top' }, h('div', { class: 'mark' }, h('span', { class: 'mark__lanes', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), 'ТРЕНЕР'),
       wi.started && !wi.finished ? chip(`Неделя ${wi.week} из ${WEEKS}`) : null),
     h('h1', { class: 'cl__hello', text: `Привет, ${c.first_name}` }),
+    c.start_date ? weekLane(c, scheme, wi) : null,
     tabs, body);
+}
+
+// Дорожка из 12 недель: пройденные, текущая и разгрузочные.
+function weekLane(c, scheme, wi) {
+  const cells = Array.from({ length: WEEKS }, (_, i) => {
+    const w = i + 1;
+    const cls = [wi.started && (wi.finished || w < wi.week) ? 'is-done' : '', wi.started && !wi.finished && w === wi.week ? 'is-now' : '', weekMeta(c, scheme, w).type === 'Разгрузка' ? 'is-unload' : ''].filter(Boolean).join(' ');
+    return h('i', { class: cls || null, title: `Неделя ${w}` });
+  });
+  return h('div', { class: 'cl__lane' }, h('div', { class: 'lane', 'aria-hidden': 'true' }, cells),
+    h('div', { class: 'lane__lbl' }, h('span', { text: 'Неделя 1' }), h('span', { text: 'Пунктир: разгрузка' }), h('span', { text: '12' })));
 }
 
 // Поля для своей записи результатов (дома и удалённо).

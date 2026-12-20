@@ -52,7 +52,7 @@ function demoProgram(client, exercises, kind, place) {
   const rows = [];
   ['T1', 'T2', 'T3'].forEach((workout, wi) => {
     DEMO_PLAN[kind].forEach(([words, sets, reps, loads], k) => {
-      const ex = demoPick(exercises, words.slice(wi % words.length).concat(words), place);
+      const ex = demoPick(exercises, words, place);
       for (const meso of [1, 2]) {
         rows.push({
           id: demoId('r'), client_id: client.id, meso, workout, block: `${String.fromCharCode(65 + Math.floor(k / 2))}${(k % 2) + 1}`, ord: k,
@@ -108,7 +108,8 @@ export async function demoData() {
     ...demoHistory(d, scheme, rowsD, 4, { regress: rowsD[0].name, pain: rowsD[6].name }),
     ...demoHistory(m, scheme, rowsM, 3, { skipAfter: plusDays(new Date(), -12) }),
   ];
-  const measurements = [0, 2, 4].map((k, i) => ({ id: demoId('m'), client_id: d.id, date: isoDate(plusDays(demoMonday(3), k * 7)), weight: 92 - i * 1.4, waist: 101 - i * 1.5, hips: null, chest: null }));
+  const measurements = [0, 10, 20].map((k, i) => ({ id: demoId('m'), client_id: d.id, date: isoDate(plusDays(demoMonday(3), k)), weight: 92 - i * 1.4, waist: 101 - i * 1.5, hips: null, chest: null }));
+  logs.sort((x, y) => y.date.localeCompare(x.date));
   return { clients, schemes, exercises, warmups, plan_rows: [...rowsA, ...rowsD, ...rowsM], logs, measurements };
 }
 
