@@ -98,14 +98,21 @@ function select(options, value, on, props = {}) {
     }));
 }
 
-let toastTimer;
-function toast(text, bad = false) {
+let toastTimer, toastHide;
+function hideToast() {
   const t = $('#toast');
-  t.textContent = text;
+  t.classList.add('toast--out');
+  toastHide = setTimeout(() => { t.hidden = true; t.classList.remove('toast--out'); }, 220);
+}
+// action: { label, run } — кнопка «Отменить» прямо в тосте
+function toast(text, bad = false, action = null) {
+  const t = $('#toast');
+  clearTimeout(toastTimer); clearTimeout(toastHide);
   t.className = `toast${bad ? ' toast--bad' : ''}`;
+  t.replaceChildren(text);
+  if (action) t.append(h('button', { class: 'toast__act', text: action.label, onclick: () => { clearTimeout(toastTimer); hideToast(); action.run(); } }));
   t.hidden = false;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.hidden = true; }, bad ? 5000 : 2000);
+  toastTimer = setTimeout(hideToast, bad ? 5000 : action ? 6000 : 2000);
 }
 
 // ---------- Сервер ----------
@@ -138,6 +145,17 @@ async function save(table, row, quiet = false) {
 async function remove(table, id) {
   await api('delete', { table, id });
   S.data[table] = S.data[table].filter((x) => x.id !== id);
+}
+
+// Удаляет и даёт 6 секунд на «Отменить»: вместо блокирующего confirm().
+async function removeWithUndo(table, row, label, after = render) {
+  await remove(table, row.id);
+  after();
+  toast(label, false, { label: 'Отменить', run: async () => {
+    const { id, created_at, ...rest } = row;
+    await save(table, rest);
+    after();
+  } });
 }
 
 function flashSaved() {
@@ -290,11 +308,73 @@ function clientCard(c, st) {
     c.start_date ? lane(c, st) : null);
 }
 
+// Пружина по Apple: response (с) и damping ratio. Стартует с текущего значения и скорости пальца.
+function spring(from, to, velocity, { response = 0.3, damping = 1 } = {}, onUpdate, onDone) {
+  const k = (2 * Math.PI / response) ** 2, c = 4 * Math.PI * damping / response;
+  let x = from, v = velocity, last = performance.now(), raf;
+  const step = (now) => {
+    let dt = Math.min((now - last) / 1000, 0.05); last = now;
+    for (; dt > 0; dt -= 1 / 240) { const d = Math.min(dt, 1 / 240); v += (-k * (x - to) - c * v) * d; x += v * d; }
+    onUpdate(x);
+    if (Math.abs(x - to) < 0.4 && Math.abs(v) < 8) { onUpdate(to); onDone?.(); } else raf = requestAnimationFrame(step);
+  };
+  raf = requestAnimationFrame(step);
+  return () => cancelAnimationFrame(raf);
+}
+const project = (v, rate = 0.998) => (v / 1000) * rate / (1 - rate);           // куда долетит бросок
+const rubberband = (o, dim, c = 0.55) => (o * dim * c) / (dim + c * Math.abs(o)); // мягкая граница
+
 function sheet(title, body, actions) {
   const wrap = h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': title });
+  const box = h('div', { class: 'sheet__box' }, h('div', { class: 'sheet__grab', 'aria-hidden': 'true' }, h('i')), h('h2', { class: 'h2', text: title }), body, h('div', { class: 'row' }, h('span', { class: 'spacer' }), actions(wrap)));
+  const nativeRemove = wrap.remove.bind(wrap);
+  let closing = false, stop = null;
+
+  // Закрытие симметрично открытию: уезжает туда же, откуда выехала.
+  wrap.remove = () => {
+    if (closing) return; closing = true;
+    stop?.();
+    if (!wrap.isConnected) return;
+    box.style.transition = ''; box.style.transform = ''; wrap.style.background = '';
+    wrap.classList.add('is-closing');
+    setTimeout(nativeRemove, matchMedia('(prefers-reduced-motion: reduce)').matches ? 200 : 320);
+  };
   wrap.addEventListener('click', (e) => { if (e.target === wrap) wrap.remove(); });
   wrap.addEventListener('keydown', (e) => { if (e.key === 'Escape') wrap.remove(); });
-  wrap.append(h('div', { class: 'sheet__box' }, h('h2', { class: 'h2', text: title }), body, h('div', { class: 'row' }, h('span', { class: 'spacer' }), actions(wrap))));
+
+  // Свайп вниз: 1:1 за пальцем, на отпускании — бросок с инерцией и передачей скорости.
+  const grab = box.firstChild;
+  let y0 = 0, dy = 0, hist = [];
+  const paint = (y) => { dy = y; box.style.transform = `translateY(${y}px)`; wrap.style.background = `rgba(22,24,29,${0.35 * Math.max(0, 1 - y / box.offsetHeight)})`; };
+  grab.addEventListener('pointerdown', (e) => {
+    if (closing) return;
+    stop?.(); grab.setPointerCapture(e.pointerId);
+    box.style.transition = 'none';
+    y0 = e.clientY - dy; hist = [[e.timeStamp, e.clientY]];
+  });
+  grab.addEventListener('pointermove', (e) => {
+    if (!grab.hasPointerCapture(e.pointerId)) return;
+    const raw = e.clientY - y0;
+    paint(raw < 0 ? rubberband(raw, box.offsetHeight) : raw);
+    hist.push([e.timeStamp, e.clientY]); if (hist.length > 6) hist.shift();
+  });
+  const release = (e) => {
+    if (!grab.hasPointerCapture(e.pointerId)) return;
+    grab.releasePointerCapture(e.pointerId);
+    const [t1, p1] = hist[0], [t2, p2] = hist[hist.length - 1];
+    const v = t2 > t1 ? (p2 - p1) / (t2 - t1) * 1000 : 0;           // px/с
+    const H = box.offsetHeight;
+    if (dy + project(v) > H * 0.4) {                                   // решаем по проекции, не по точке отпускания
+      stop = spring(dy, H, v, { response: 0.3, damping: 1 }, paint, () => { closing = true; nativeRemove(); });
+      wrap.style.pointerEvents = 'none';
+    } else {
+      stop = spring(dy, 0, v, { response: 0.3, damping: 0.8 }, paint, () => { box.style.transition = ''; box.style.transform = ''; wrap.style.background = ''; dy = 0; });
+    }
+  };
+  grab.addEventListener('pointerup', release);
+  grab.addEventListener('pointercancel', release);
+
+  wrap.append(box);
   document.body.append(wrap);
   wrap.querySelector('input,select')?.focus();
   return wrap;
@@ -611,7 +691,7 @@ function programRow(c, r, flags, place) {
         h('div', { class: 'prow__acts' },
           ex?.regression ? h('button', { class: 'icon', title: `Проще: ${ex.regression}`, 'aria-label': 'Заменить на регрессию', onclick: async () => { await swapExercise(r, ex.regression); render(); } }, icon('down')) : null,
           ex?.progression ? h('button', { class: 'icon', title: `Сложнее: ${ex.progression}`, 'aria-label': 'Заменить на прогрессию', onclick: async () => { await swapExercise(r, ex.progression); render(); } }, icon('up')) : null,
-          h('button', { class: 'icon', title: 'Удалить', 'aria-label': 'Удалить упражнение', onclick: async () => { if (!confirm(`Удалить «${r.name}» из программы?`)) return; await remove('plan_rows', r.id); render(); } }, icon('x')))),
+          h('button', { class: 'icon', title: 'Удалить', 'aria-label': 'Удалить упражнение', onclick: () => removeWithUndo('plan_rows', r, `«${r.name}» удалено из программы`) }, icon('x')))),
       h('div', { class: 'small muted', style: 'margin-top:4px' }, ex ? ex.pattern : 'Нет в библиотеке', warns.length ? h('span', { class: 'warn', text: `  ${warns.join(' ')}` }) : null)),
     h('div', { class: 'prow__nums' },
       small('Подх.', r.sets, 'sets', { inputmode: 'numeric' }), small('Повторы', r.reps, 'reps'), small('Темп', r.tempo, 'tempo'), small('Отдых', r.rest, 'rest')),
@@ -873,8 +953,8 @@ function exerciseSheet(e) {
     h('datalist', { id: 'exlist2' }, S.data.exercises.map((x) => h('option', { value: x.name })))),
   (wrap) => [
     e.id ? h('button', { class: 'btn btn--ghost btn--danger', text: 'Удалить', onclick: async () => {
-      if (!confirm(`Удалить «${e.name}» из библиотеки? В программах клиентов упражнение останется по названию.`)) return;
-      await remove('exercises', e.id); wrap.remove(); render();
+      wrap.remove();
+      await removeWithUndo('exercises', e, `«${e.name}» удалено из библиотеки`);
     } }) : null,
     h('button', { class: 'btn btn--ghost', onclick: () => wrap.remove(), text: 'Отмена' }),
     h('button', { class: 'btn btn--primary', text: 'Сохранить', onclick: async () => {
