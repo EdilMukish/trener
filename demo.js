@@ -1,0 +1,150 @@
+// Демо-режим: выдуманные клиенты в памяти браузера, без пароля и без базы.
+// Тренер: /?demo   Клиент: /c/demo
+// Ничего не сохраняется: после перезагрузки всё как было.
+import { isoDate, weekSchedule, rowsFor, mesoOf } from './logic.js';
+
+let demoSeq = 0;
+const demoId = (p) => `${p}-${(++demoSeq).toString(36)}-demo`;
+const plusDays = (d, k) => { const x = new Date(d); x.setDate(x.getDate() + k); return x; };
+const demoMonday = (k) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7) - k * 7); return d; };
+
+async function demoSeeds() {
+  const get = (f) => fetch(`/seed/${f}`).then((r) => r.json());
+  const [lib, sch, wu] = await Promise.all([get('library.json'), get('schemes.json'), get('warmups.json')]);
+  const exercises = lib.map(([name, pattern, equipment, home, outdoor, gym, regression, progression, flag], i) => ({
+    id: `ex-${i}`, name, pattern, equipment, home: !!home, outdoor: !!outdoor, gym: !!gym,
+    regression: regression || null, progression: progression || null, flag: flag || null, ord: i, video: null,
+  }));
+  const schemes = sch.map(([name, fits, nutrition, unload_text, unload_weeks, meso], i) => ({
+    id: `sc-${i}`, name, fits, nutrition, unload_text, unload_weeks, ord: i,
+    meso: meso.map(([goal, per_week, days, steps, rir, reps_rest]) => ({ goal, per_week, days, steps, rir, reps_rest })),
+  }));
+  const warmups = wu.map(([kind, phase, name, dose, note], i) => ({ id: `wu-${i}`, kind, phase, name, dose, note, ord: i }));
+  return { exercises, schemes, warmups };
+}
+
+// Программа из трёх тренировок: по 4 упражнения из библиотеки, подходящие к месту.
+const DEMO_PLAN = {
+  gym: [
+    [['Присед', 'Приседание со штангой', 'Гоблет'], 3, '8–10', [40, 42.5, 45, 40]],
+    [['Жим', 'Жим штанги лёжа', 'Жим гантелей'], 3, '8–10', [35, 37.5, 40, 35]],
+    [['Тяга', 'Тяга горизонт', 'Тяга гантели'], 3, '10–12', [30, 32.5, 35, 30]],
+    [['Планка', 'Dead bug', 'Пресс'], 3, '30 с', [null, null, null, null]],
+  ],
+  home: [
+    [['Гоблет', 'Присед'], 3, '12–15', [12, 12, 14, 12]],
+    [['Отжимания', 'Отжим'], 3, '10–12', [null, null, null, null]],
+    [['Ягодичный мост', 'Мост'], 3, '12–15', [null, null, null, null]],
+    [['Тяга гантели', 'Тяга резин', 'Тяга'], 3, '12', [10, 10, 12, 10]],
+  ],
+};
+
+function demoPick(exercises, words, place) {
+  const ok = (e) => (place === 'Зал' ? e.gym : e.home);
+  for (const w of words) {
+    const e = exercises.find((x) => ok(x) && x.name.toLowerCase().includes(w.toLowerCase()));
+    if (e) return e;
+  }
+  return exercises.find(ok) || exercises[0];
+}
+
+function demoProgram(client, exercises, kind, place) {
+  const rows = [];
+  ['T1', 'T2', 'T3'].forEach((workout, wi) => {
+    DEMO_PLAN[kind].forEach(([words, sets, reps, loads], k) => {
+      const ex = demoPick(exercises, words.slice(wi % words.length).concat(words), place);
+      for (const meso of [1, 2]) {
+        rows.push({
+          id: demoId('r'), client_id: client.id, meso, workout, block: `${String.fromCharCode(65 + Math.floor(k / 2))}${(k % 2) + 1}`, ord: k,
+          exercise_id: ex.id, name: ex.name, sets, reps, tempo: '3-1-1', rest: '90 с',
+          loads: loads.map((x) => (x === null ? null : x + (meso - 1) * 5)), note: null,
+        });
+      }
+    });
+  });
+  return rows;
+}
+
+// Записи тренировок до сегодняшнего дня. trend: +1 растёт, -1 падает, 0 ровно.
+function demoHistory(c, scheme, rows, weeksDone, opts = {}) {
+  const logs = [];
+  const now = new Date();
+  for (let w = 1; w <= weeksDone; w++) {
+    for (const s of weekSchedule(c, scheme, rows, w)) {
+      if (s.date > now) continue;
+      if (opts.skipAfter && s.date > opts.skipAfter) continue;
+      for (const r of rowsFor(rows, mesoOf(w), s.workout)) {
+        const base = r.loads[0];
+        const fall = opts.regress && r.name === opts.regress && w >= weeksDone - 1;
+        const weight = base === null ? null : base + (fall ? 0 : Math.min(w - 1, 3) * 2.5);
+        const reps = fall ? 6 - (w - (weeksDone - 2)) : 10 + (w % 2);
+        logs.push({
+          id: demoId('l'), created_at: s.date.toISOString(), client_id: c.id, plan_row_id: r.id, name: r.name, week: w, workout: s.workout,
+          date: isoDate(s.date), weight, reps, rir: fall ? 0 : 2, pain: opts.pain && r.name === opts.pain && w === weeksDone ? 5 : 0,
+          comment: fall && w === weeksDone ? 'Тяжело пошло, не выспался' : null, by_client: c.format !== 'gym',
+        });
+      }
+    }
+  }
+  return logs;
+}
+
+export async function demoData() {
+  const { exercises, schemes, warmups } = await demoSeeds();
+  const scheme = schemes[0];
+  const base = { sex: null, age: null, height: null, weight: null, level: 'Новичок', contact: null, notes: null, archived: false, parq: [], consent_date: null, fms: {}, manual_flags: [], meso: [], weeks: [], places: {}, unload_factor: 0.9, unload_minus_sets: 1, equipment: null, share_token: null };
+  const clients = [
+    { ...base, id: demoId('c'), name: 'Айгерим Сапарова', age: 29, sex: 'Ж', goal: 'Сила и осанка', format: 'gym', scheme_id: scheme.id, start_date: isoDate(demoMonday(4)), share_token: 'demo' },
+    { ...base, id: demoId('c'), name: 'Данияр Ахметов', age: 34, sex: 'М', goal: 'Минус 6 кг к лету', format: 'home', equipment: 'Гантели 2×12 кг, резинки', scheme_id: scheme.id, start_date: isoDate(demoMonday(3)), fms: { 4: { l: 1, r: 2, pain: true } } },
+    { ...base, id: demoId('c'), name: 'Мария Ким', age: 41, sex: 'Ж', goal: 'Спина без боли', format: 'remote', equipment: 'Коврик, резинки', scheme_id: scheme.id, start_date: isoDate(demoMonday(2)) },
+    { ...base, id: demoId('c'), name: 'Тимур Абенов', age: 25, sex: 'М', goal: 'Набор массы', format: 'gym', scheme_id: schemes[1]?.id || scheme.id, start_date: isoDate(plusDays(demoMonday(0), 7)) },
+  ];
+  const [a, d, m] = clients;
+  const rowsA = demoProgram(a, exercises, 'gym', 'Зал');
+  const rowsD = demoProgram(d, exercises, 'home', 'Дом');
+  const rowsM = demoProgram(m, exercises, 'home', 'Дом');
+  const logs = [
+    ...demoHistory(a, scheme, rowsA, 5),
+    ...demoHistory(d, scheme, rowsD, 4, { regress: rowsD[0].name, pain: rowsD[6].name }),
+    ...demoHistory(m, scheme, rowsM, 3, { skipAfter: plusDays(new Date(), -12) }),
+  ];
+  const measurements = [0, 2, 4].map((k, i) => ({ id: demoId('m'), client_id: d.id, date: isoDate(plusDays(demoMonday(3), k * 7)), weight: 92 - i * 1.4, waist: 101 - i * 1.5, hips: null, chest: null }));
+  return { clients, schemes, exercises, warmups, plan_rows: [...rowsA, ...rowsD, ...rowsM], logs, measurements };
+}
+
+// Те же ответы, что даёт /api/data, только в памяти.
+export function demoApi(getData) {
+  return async (op, p) => {
+    const data = getData();
+    const merge = (table, row) => {
+      const list = data[table] || [];
+      const old = row.id ? list.find((x) => x.id === row.id) : null;
+      return { ...(old || {}), ...row, id: row.id || demoId(table[0]) };
+    };
+    if (op === 'load') return demoData();
+    if (op === 'save') return { row: merge(p.table, p.row) };
+    if (op === 'saveMany') return { rows: p.rows.map((r) => merge(p.table, r)) };
+    if (op === 'log') {
+      const old = data.logs.find((l) => l.plan_row_id === p.row.plan_row_id && l.date === p.row.date);
+      return { row: { ...(old || {}), ...p.row, id: old?.id || demoId('l') } };
+    }
+    if (op === 'delete') return { ok: true };
+    if (op === 'share') return { row: { ...data.clients.find((c) => c.id === p.client_id), share_token: 'demo' } };
+    throw new Error('Неизвестная операция');
+  };
+}
+
+// Страница клиента в демо: Данияр, тренируется дома и отмечает сам.
+export async function demoShare() {
+  const all = await demoData();
+  const c = all.clients[1];
+  const scheme = all.schemes.find((s) => s.id === c.scheme_id);
+  const { id: _id, scheme_id: _s, name, ...client } = c;
+  return {
+    client: { ...client, first_name: name.split(' ')[0], self_log: true },
+    scheme: { meso: scheme.meso, unload_weeks: scheme.unload_weeks },
+    rows: all.plan_rows.filter((r) => r.client_id === c.id).map(({ exercise_id, ...r }) => ({ ...r, video: null })),
+    warmups: all.warmups,
+    logs: all.logs.filter((l) => l.client_id === c.id),
+  };
+}

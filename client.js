@@ -3,6 +3,7 @@ import {
   WEEKS, isoDate, fmtDay, toDate, weekInfo, mesoOf, wimOf, mesoInfo, weekMeta, planFor, fmtWeight,
   weekSchedule, rowsFor, workoutsWithRows, dayName, weekday, weekStart, placeOf, targetReps, weightHint,
 } from './logic.js';
+import { demoShare } from './demo.js';
 
 const root = document.getElementById('cl');
 const token = (location.pathname.match(/^\/c\/([A-Za-z0-9_-]+)/) || [])[1] || new URLSearchParams(location.search).get('k') || '';
@@ -27,6 +28,11 @@ const chip = (text, tone = '') => h('span', { class: `chip${tone ? ` chip--${ton
 
 async function load() {
   if (!token) return fail('Ссылка неполная. Попросите тренера прислать её ещё раз.');
+  if (token === 'demo') {
+    S.data = await demoShare();
+    root.before(h('div', { class: 'demo-bar' }, h('span', { text: 'Демо: так клиент видит свою программу. Ничего не сохраняется.' })));
+    return render();
+  }
   try {
     const r = await fetch(`/api/share?k=${encodeURIComponent(token)}`, { cache: 'no-store' });
     const data = await r.json();
@@ -39,7 +45,7 @@ async function load() {
 }
 
 function fail(msg) {
-  root.replaceChildren(h('div', { class: 'mark' }, 'ТРЕНЕР', h('i')), h('p', { class: 'cl__hello', text: 'Программа не открылась' }), h('p', { class: 'muted', text: msg }));
+  root.replaceChildren(h('div', { class: 'mark' }, h('span', { class: 'mark__lanes', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), 'ТРЕНЕР'), h('p', { class: 'cl__hello', text: 'Программа не открылась' }), h('p', { class: 'muted', text: msg }));
 }
 
 // Какая тренировка сегодня: по дням из схемы. Если сегодня отдых — ближайшая следующая.
@@ -73,7 +79,7 @@ function render() {
   else body = S.tab === 'today' ? viewToday(c, scheme, rows, warmups, now) : viewWeek(c, scheme, rows, now);
 
   root.replaceChildren(
-    h('div', { class: 'top' }, h('div', { class: 'mark' }, 'ТРЕНЕР', h('i')),
+    h('div', { class: 'top' }, h('div', { class: 'mark' }, h('span', { class: 'mark__lanes', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), 'ТРЕНЕР'),
       wi.started && !wi.finished ? chip(`Неделя ${wi.week} из ${WEEKS}`) : null),
     h('h1', { class: 'cl__hello', text: `Привет, ${c.first_name}` }),
     tabs, body);
@@ -90,7 +96,7 @@ function logFields(r, p, logWeek, c, scheme) {
     const unload = weekMeta(c, scheme, logWeek).type === 'Разгрузка';
     const hint = weightHint({ planWeight: p.weight, factWeight: d.weight === '' ? null : d.weight, reps: d.reps, target: targetReps(p.reps), rir: d.rir, pain: d.pain, unload });
     hintEl.className = `hint${hint ? ` hint--${hint.tone}` : ''}`;
-    hintEl.textContent = hint?.tone === 'bad' ? '⚠ Боль: остановитесь и напишите тренеру' : (hint?.text || '');
+    hintEl.textContent = hint?.tone === 'bad' ? 'Боль: остановитесь и напишите тренеру' : (hint?.text || '');
   };
   const box = (key, label, ph) => h('label', {}, h('span', { class: 'prow__lbl', text: label }),
     h('input', { class: 'input num', inputmode: 'decimal', value: d[key], placeholder: ph ?? '', oninput: (e) => { d[key] = e.target.value.replace(',', '.'); upd(); } }));
@@ -106,6 +112,11 @@ async function saveLogs(list, logWeek, btn) {
   const rows = list.map((r) => ({ plan_row_id: r.id, ...S.drafts[r.id] })).filter((d) => d && (d.reps !== '' || d.weight !== '' || d.pain !== '' || d.comment));
   if (!rows.length) return flash(btn, 'Впишите повторы хотя бы в одном упражнении');
   btn.disabled = true;
+  if (token === 'demo') {
+    for (const d of rows) S.data.logs.unshift({ ...d, date: isoDate(new Date()), week: logWeek });
+    btn.disabled = false;
+    return flash(btn, `Сохранено: ${rows.length}. В демо результаты не уходят тренеру.`, true);
+  }
   try {
     const r = await fetch('/api/share', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ k: token, date: isoDate(new Date()), week: logWeek, rows }) });
     const data = await r.json();
@@ -196,9 +207,9 @@ function viewWeek(c, scheme, rows, now) {
   const days = sched.length ? sched : workoutsWithRows(rows, meso).map((w) => ({ workout: w, date: null }));
   return h('div', {},
     h('div', { class: 'row', style: 'margin-bottom:10px' },
-      h('button', { class: 'btn btn--small', text: '←', 'aria-label': 'Прошлая неделя', disabled: week <= 1, onclick: () => { S.weekView = week - 1; render(); } }),
+      h('button', { class: 'btn btn--small', text: 'Назад', 'aria-label': 'Прошлая неделя', disabled: week <= 1, onclick: () => { S.weekView = week - 1; render(); } }),
       h('b', { style: 'flex:1;text-align:center', text: `Неделя ${week} · с ${fmtDay(weekStart(c.start_date, week))}` }),
-      h('button', { class: 'btn btn--small', text: '→', 'aria-label': 'Следующая неделя', disabled: week >= WEEKS, onclick: () => { S.weekView = week + 1; render(); } })),
+      h('button', { class: 'btn btn--small', text: 'Вперёд', 'aria-label': 'Следующая неделя', disabled: week >= WEEKS, onclick: () => { S.weekView = week + 1; render(); } })),
     h('div', { class: 'row', style: 'margin-bottom:10px' },
       info.days ? chip(info.days) : null,
       info.steps ? chip(`${info.steps} шагов в день`, 'muted') : null,

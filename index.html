@@ -4,29 +4,30 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Тренер</title>
-  <meta name="theme-color" content="#111312">
+  <meta name="theme-color" content="#f4f3ee">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Тренер">
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
   <link rel="icon" type="image/png" href="/icons/icon-192.png">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Unbounded:wght@500;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
   <section id="lock" class="lock" hidden>
     <form id="lockForm" class="lock__inner" autocomplete="off">
-      <div class="mark mark--xl">ТРЕНЕР<i></i></div>
+      <div class="mark mark--xl"><span class="mark__lanes" aria-hidden="true"><i></i><i></i><i></i></span>ТРЕНЕР</div>
       <p class="lock__sub">Клиенты, программы и прогресс</p>
       <label class="field"><span>Пароль</span>
         <input id="pw" class="input" type="password" enterkeyhint="go" required>
       </label>
       <p id="lockError" class="error" hidden></p>
       <button class="btn btn--primary" type="submit">Войти</button>
+      <a class="btn btn--ghost" href="/?demo">Посмотреть демо без пароля</a>
       <p id="ver" class="muted small"></p>
     </form>
   </section>

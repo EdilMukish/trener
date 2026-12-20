@@ -5,9 +5,11 @@ import {
   planFor, fmtPlan, fmtWeight, targetReps, weightHint, fmsResult, activeFlags, rowWarnings, parqStatus,
   placeOk, exerciseTrends, attendance, clientStatus, shortName, rowsFor, workoutsWithRows, daysBetween,
 } from './logic.js';
+import { demoApi } from './demo.js';
 
-const APP_VERSION = 'v2'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v3'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
+const DEMO = new URLSearchParams(location.search).has('demo');
 
 const PARQ = [
   'Говорил ли врач, что у вас есть заболевание сердца и заниматься можно только по его рекомендации?',
@@ -54,6 +56,35 @@ function h(tag, props, ...kids) {
   }
   return el;
 }
+// Значки: тонкие линии одной толщины.
+const ICONS = {
+  down: 'M12 5v14M6 13l6 6 6-6', up: 'M12 19V5M6 11l6-6 6 6', x: 'M6 6l12 12M18 6L6 18',
+  fill: 'M4 12h14M13 6l6 6-6 6', back: 'M15 6l-6 6 6 6', alert: 'M12 8v5M12 16.5v.5M10.3 3.9 2.6 17.4A2 2 0 0 0 4.3 20.4h15.4a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z',
+  clock: 'M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z', info: 'M12 11v5M12 8v.5M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
+};
+function icon(name, label) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('class', 'ico');
+  if (label) { svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', label); } else svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', ICONS[name]);
+  svg.append(path);
+  return svg;
+}
+const markLanes = () => h('span', { class: 'mark__lanes', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'));
+
+// Дорожка из 12 недель на карточке клиента.
+function lane(c, st) {
+  const scheme = schemeOf(c);
+  const cells = Array.from({ length: WEEKS }, (_, i) => {
+    const w = i + 1;
+    const cls = [st.started && (st.finished || w < st.week) ? 'is-done' : '', st.started && !st.finished && w === st.week ? 'is-now' : '', weekMeta(c, scheme, w).type === 'Разгрузка' ? 'is-unload' : ''].filter(Boolean).join(' ');
+    return h('i', { class: cls || null, title: `Неделя ${w}` });
+  });
+  return h('div', {}, h('div', { class: 'lane', 'aria-label': st.started ? `Неделя ${Math.min(st.week, WEEKS)} из ${WEEKS}` : 'Программа ещё не началась' }, cells));
+}
+
 function chip(text, tone = '') { return h('span', { class: `chip${tone ? ` chip--${tone}` : ''}`, text }); }
 function field(label, input) { return h('label', { class: 'field' }, h('span', { text: label }), input); }
 function input(value, on, props = {}) {
@@ -79,6 +110,7 @@ function toast(text, bad = false) {
 
 // ---------- Сервер ----------
 async function api(op, payload = {}) {
+  if (DEMO) return demoApi(() => S.data)(op, payload);
   const r = await fetch('/api/data', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-app-password': S.pw },
@@ -145,6 +177,7 @@ async function boot() {
   S.data = await api('load');
   $('#lock').hidden = true;
   $('#app').hidden = false;
+  if (DEMO && !$('.demo-bar')) $('#app').before(h('div', { class: 'demo-bar' }, h('span', { text: 'Демо: выдуманные клиенты, ничего не сохраняется.' }), h('a', { href: '/', text: 'Выйти из демо' })));
   render();
 }
 
@@ -183,7 +216,7 @@ function render() {
 
 function topBar(...right) {
   return h('header', { class: 'top' },
-    h('button', { class: 'mark', onclick: () => go('#/'), 'aria-label': 'Клиенты' }, 'ТРЕНЕР', h('i')),
+    h('button', { class: 'mark', onclick: () => go('#/'), 'aria-label': 'Клиенты' }, markLanes(), 'ТРЕНЕР'),
     h('div', { class: 'top__right' }, right, h('span', { class: 'saved', text: 'Сохранено' })));
 }
 
@@ -213,7 +246,7 @@ function viewHome() {
     alerts.length ? h('div', {},
       h('div', { class: 'section' }, h('h2', { class: 'h2', text: 'Требуют внимания' }), chip(String(alerts.length))),
       h('div', { class: 'alerts' }, alerts.slice(0, 12).map(({ c, a }) =>
-        h('button', { class: `alert alert--${a.tone}`, onclick: () => openClient(c, a) }, h('b', { text: c.name }), h('span', { class: 'muted', text: a.text }))))) : null,
+        h('button', { class: `alert alert--${a.tone}`, onclick: () => openClient(c, a) }, icon(a.tone === 'info' ? 'info' : a.tone === 'warn' ? 'clock' : 'alert'), h('span', {}, h('b', { text: c.name }), h('span', { class: 'muted', text: a.text })))))) : null,
     h('div', { class: 'section' },
       h('h2', { class: 'h2', text: S.showArchived ? 'Архив' : 'Клиенты' }),
       h('div', { class: 'row' },
@@ -253,7 +286,8 @@ function clientCard(c, st) {
   return h('button', { class: 'card card--link', onclick: () => go(`#/c/${c.id}`) },
     h('div', { class: 'client__name', text: c.name }),
     h('div', { class: 'client__goal', text: [c.goal, schemeOf(c)?.name].filter(Boolean).join(' · ') || 'Цель не указана' }),
-    h('div', { class: 'client__meta' }, meta));
+    h('div', { class: 'client__meta' }, meta),
+    c.start_date ? lane(c, st) : null);
 }
 
 function sheet(title, body, actions) {
@@ -299,7 +333,7 @@ function viewClient(c) {
   const tab = S.tab[c.id] || (c.start_date ? 'log' : 'program');
   const st = clientStatus(c, schemeOf(c), logsOf(c), today());
   const head = h('div', {},
-    h('button', { class: 'back', onclick: () => go('#/'), text: '← Клиенты' }),
+    h('button', { class: 'back', onclick: () => go('#/') }, icon('back'), 'Клиенты'),
     h('div', { class: 'row', style: 'margin-top:6px;align-items:flex-start' },
       h('div', { style: 'flex:1;min-width:220px' },
         h('h1', { class: 'h1', text: c.name }),
@@ -560,21 +594,21 @@ function programRow(c, r, flags, place) {
       loads[k] = v === '' ? null : Number(v);
       await upd({ loads: [...loads] });
     } }),
-    k < 3 ? h('button', { class: 'fill', title: 'Тот же вес на следующие недели', 'aria-label': 'Тот же вес на следующие недели', text: '⇢', onclick: async (e) => {
+    k < 3 ? h('button', { class: 'fill', title: 'Тот же вес на следующие недели', 'aria-label': 'Тот же вес на следующие недели', onclick: async (e) => {
       e.preventDefault();
       for (let j = k + 1; j < 4; j++) loads[j] = loads[k];
       await upd({ loads: [...loads] });
       render();
-    } }) : null);
+    } }, icon('fill')) : null);
   return h('div', { class: 'prow' },
     h('div', {},
       h('div', { class: 'prow__top' },
         h('input', { class: 'input', value: r.block ?? '', 'aria-label': 'Блок', onchange: (e) => upd({ block: e.target.value.toUpperCase() }) }),
         h('input', { class: 'input ex-input', value: r.name, list: `exlist-${place}`, 'aria-label': 'Упражнение', onchange: async (e) => { const name = e.target.value.trim(); if (!name) return; await swapExercise(r, name); render(); } }),
         h('div', { class: 'prow__acts' },
-          ex?.regression ? h('button', { class: 'icon', title: `Проще: ${ex.regression}`, 'aria-label': 'Заменить на регрессию', text: '↓', onclick: async () => { await swapExercise(r, ex.regression); render(); } }) : null,
-          ex?.progression ? h('button', { class: 'icon', title: `Сложнее: ${ex.progression}`, 'aria-label': 'Заменить на прогрессию', text: '↑', onclick: async () => { await swapExercise(r, ex.progression); render(); } }) : null,
-          h('button', { class: 'icon', title: 'Удалить', 'aria-label': 'Удалить упражнение', text: '✕', onclick: async () => { if (!confirm(`Удалить «${r.name}» из программы?`)) return; await remove('plan_rows', r.id); render(); } }))),
+          ex?.regression ? h('button', { class: 'icon', title: `Проще: ${ex.regression}`, 'aria-label': 'Заменить на регрессию', onclick: async () => { await swapExercise(r, ex.regression); render(); } }, icon('down')) : null,
+          ex?.progression ? h('button', { class: 'icon', title: `Сложнее: ${ex.progression}`, 'aria-label': 'Заменить на прогрессию', onclick: async () => { await swapExercise(r, ex.progression); render(); } }, icon('up')) : null,
+          h('button', { class: 'icon', title: 'Удалить', 'aria-label': 'Удалить упражнение', onclick: async () => { if (!confirm(`Удалить «${r.name}» из программы?`)) return; await remove('plan_rows', r.id); render(); } }, icon('x')))),
       h('div', { class: 'small muted', style: 'margin-top:4px' }, ex ? ex.pattern : 'Нет в библиотеке', warns.length ? h('span', { class: 'warn', text: `  ${warns.join(' ')}` }) : null)),
     h('div', { class: 'prow__nums' },
       small('Подх.', r.sets, 'sets', { inputmode: 'numeric' }), small('Повторы', r.reps, 'reps'), small('Темп', r.tempo, 'tempo'), small('Отдых', r.rest, 'rest')),
@@ -658,7 +692,10 @@ function spark(values, down) {
   const d = values.map((v, i) => `${i ? 'L' : 'M'}${(pad + (i * (W - pad * 2)) / (values.length - 1)).toFixed(1)},${(H - pad - (v - min) * k).toFixed(1)}`).join(' ');
   const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
   path.setAttribute('d', d);
-  svg.append(path);
+  const last = d.split(' ').pop().slice(1).split(',');
+  const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  dot.setAttribute('cx', last[0]); dot.setAttribute('cy', last[1]); dot.setAttribute('r', '3');
+  svg.append(path, dot);
   return svg;
 }
 
@@ -671,7 +708,7 @@ function measurementsBlock(c) {
     list.length ? h('table', { class: 'table num' },
       h('tr', {}, ['Дата', 'Вес', 'Талия', 'Бёдра', 'Грудь', ''].map((t) => h('th', { text: t }))),
       list.map((m) => h('tr', {}, h('td', { text: fmtDay(m.date) }), [m.weight, m.waist, m.hips, m.chest].map((v) => h('td', { text: v ?? '—' })),
-        h('td', {}, h('button', { class: 'icon', 'aria-label': 'Удалить замер', text: '✕', onclick: async () => { await remove('measurements', m.id); render(); } }))))) : null,
+        h('td', {}, h('button', { class: 'icon', 'aria-label': 'Удалить замер', onclick: async () => { await remove('measurements', m.id); render(); } }, icon('x')))))) : null,
     h('div', { class: 'grid4', style: 'margin-top:10px' },
       field('Дата', input(d.date, (v) => { d.date = v; }, { type: 'date' })),
       field('Вес, кг', input('', (v) => { d.weight = v; }, { inputmode: 'decimal' })),
@@ -704,7 +741,7 @@ function tabWeeks(c) {
     Array.from({ length: WEEKS }, (_, i) => {
       const w = i + 1;
       const meta = weekMeta(c, scheme, w);
-      return h('div', { class: 'card', style: `margin-bottom:6px${w === wi.week ? ';border-left:3px solid var(--lime)' : ''}` },
+      return h('div', { class: 'card', style: `margin-bottom:8px${w === wi.week ? ';border-color:var(--ink);box-shadow:var(--shadow)' : ''}` },
         h('div', { class: 'row', style: 'margin-bottom:8px' },
           h('b', { text: `Неделя ${w}` }),
           h('span', { class: 'muted small', text: `МЦ${mesoOf(w)}${c.start_date ? ` · с ${fmtDay(weekStart(c.start_date, w))}` : ''}` }),
@@ -768,13 +805,13 @@ function tabProfile(c) {
       t.sides ? h('input', { class: 'input num', inputmode: 'numeric', value: t.r ?? '', 'aria-label': `${t.name}: правая`, onchange: (e) => setFms(t.n, { r: e.target.value === '' ? null : Number(e.target.value) }) }) : h('span', { class: 'muted', text: '—' }),
       h('b', { class: 'num', style: 'text-align:center', text: t.score ?? '—' }),
       t.pain !== undefined && FMS_TESTS.find((x) => x.n === t.n).pain
-        ? h('input', { type: 'checkbox', checked: t.pain, 'aria-label': `Боль: ${FMS_TESTS.find((x) => x.n === t.n).pain}`, style: 'accent-color:var(--bad);width:20px;height:20px;justify-self:center', onchange: (e) => setFms(t.n, { pain: e.target.checked }) })
+        ? h('input', { type: 'checkbox', checked: t.pain, 'aria-label': `Боль: ${FMS_TESTS.find((x) => x.n === t.n).pain}`, style: 'accent-color:#c2410c;width:22px;height:22px;justify-self:center', onchange: (e) => setFms(t.n, { pain: e.target.checked }) })
         : h('span'),
       t.advice || t.asym ? h('div', { class: 'fms__adv', text: [t.asym ? `Слабее ${t.asym}` : '', t.advice].filter(Boolean).join(' · ') }) : null)),
     h('p', { class: 'muted small', text: 'Ориентир для тренера, не диагноз. Боль в тесте обнуляет балл и включает ограничение.' }),
 
     h('div', { class: 'section' }, h('h2', { class: 'h2', text: 'Ограничения' })),
-    h('p', { class: 'muted small', style: 'margin:-4px 0 10px', text: 'Упражнения с таким флагом в Библиотеке получат ⚠ в программе.' }),
+    h('p', { class: 'muted small', style: 'margin:-4px 0 10px', text: 'Упражнения с таким флагом в Библиотеке получат пометку в программе.' }),
     h('div', { class: 'row' }, FLAGS.map((f) => {
       const isAuto = auto.includes(f);
       const isManual = (c.manual_flags || []).includes(f);
@@ -847,5 +884,6 @@ function exerciseSheet(e) {
 }
 
 // ---------- Старт ----------
-if (S.pw) boot().catch((e) => showLock(e.message === 'Неверный пароль' ? e.message : `Не получилось загрузить: ${e.message}`));
+if (DEMO) boot().catch((e) => showLock(`Демо не открылось: ${e.message}`));
+else if (S.pw) boot().catch((e) => showLock(e.message === 'Неверный пароль' ? e.message : `Не получилось загрузить: ${e.message}`));
 else showLock();

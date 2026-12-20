@@ -132,7 +132,7 @@ export function fmtPlan(p) {
 // Подсказка по весу — как колонка «Подсказка» в «Дневнике».
 export function weightHint({ planWeight, factWeight, reps, target, rir, pain, unload }) {
   const has = (v) => v !== null && v !== undefined && v !== '';
-  if (has(pain) && Number(pain) >= 4) return { tone: 'bad', text: '⚠ Боль: заменить или упростить упражнение' };
+  if (has(pain) && Number(pain) >= 4) return { tone: 'bad', text: 'Боль: заменить или упростить упражнение' };
   if (!has(reps)) return null;
   if (!has(rir)) return { tone: 'muted', text: 'Укажите запас повторов' };
   if (unload) return { tone: 'muted', text: 'Разгрузочная неделя: вес не повышаем' };
@@ -197,8 +197,8 @@ export function placeOk(ex, place) {
 // Предупреждения по строке программы: конфликт с ограничением и с местом тренировки.
 export function rowWarnings(ex, flags, place) {
   const out = [];
-  if (ex?.flag && flags.includes(ex.flag)) out.push(`⚠ ${ex.flag}`);
-  if (ex && place && !placeOk(ex, place)) out.push(`⚠ не для: ${place}`);
+  if (ex?.flag && flags.includes(ex.flag)) out.push(`Ограничение: ${ex.flag}`);
+  if (ex && place && !placeOk(ex, place)) out.push(`Не для: ${place}`);
   return out;
 }
 
