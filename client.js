@@ -73,9 +73,9 @@ function render() {
     [['today', 'Сегодня'], ['week', 'Неделя']].map(([id, t]) => h('button', { class: `tab${S.tab === id ? ' is-active' : ''}`, role: 'tab', text: t, onclick: () => { S.tab = id; render(); } })));
 
   let body;
-  if (!c.start_date || !rows.length) body = h('div', { class: 'empty', text: 'Тренер ещё готовит программу. Загляните чуть позже.' });
+  if (!c.start_date || !rows.length) body = h('div', { class: 'empty', text: 'Тренер ещё готовит вашу программу. Загляните позже.' });
   else if (!wi.started) body = h('div', { class: 'empty', text: `Программа начнётся ${fmtDay(c.start_date)}.` });
-  else if (wi.finished) body = h('div', { class: 'empty', text: '12 недель программы позади. Тренер скоро пришлёт следующий план.' });
+  else if (wi.finished) body = h('div', { class: 'empty', text: 'Вы прошли все 12 недель. Следующий план пришлёт тренер.' });
   else body = S.tab === 'today' ? viewToday(c, scheme, rows, warmups, now) : viewWeek(c, scheme, rows, now);
 
   root.replaceChildren(
@@ -201,10 +201,10 @@ function viewToday(c, scheme, rows, warmups, now) {
       info.rir ? chip(`Запас ${info.rir} повт.`, 'muted') : null,
       meta.type === 'Разгрузка' ? chip('Разгрузочная неделя: вес легче', 'info') : null),
     meta.comment ? h('div', { class: 'note-box' }, h('div', { class: 'small muted', text: 'Комментарий тренера' }), meta.comment) : null,
-    h('p', { class: 'muted small', text: `Заканчивайте подход, когда в запасе остаётся ${info.rir || '2–3'} повт. Сеты чередуйте: A1–A2, затем B1–B2, затем C1–C2. Боль — стоп и напишите тренеру.` }),
+    h('p', { class: 'muted small', text: `Заканчивайте подход, когда в запасе остаётся ${info.rir || '2–3'} повт. Сеты чередуйте: A1–A2, затем B1–B2, затем C1–C2. Если появилась боль, остановитесь и напишите тренеру.` }),
     warmups.some((w) => w.kind === 'warmup') ? h('div', {}, h('h3', { class: 'h2', style: 'margin:18px 0 4px', text: 'Разминка' }), wuList(warmups.filter((w) => w.kind === 'warmup'))) : null,
     h('h3', { class: 'h2', style: 'margin:22px 0 10px', text: 'Основная часть' }),
-    c.self_log ? h('p', { class: 'muted small', text: 'После каждого упражнения впишите вес, повторы и запас (сколько ещё повторов смогли бы сделать). Внизу нажмите «Сохранить».' }) : null,
+    c.self_log ? h('p', { class: 'muted small', text: 'После каждого упражнения впишите вес, повторы и запас (сколько ещё повторов смогли бы сделать). Внизу нажмите «Сохранить тренировку».' }) : null,
     list.map((r) => exerciseCard(r, week, c, scheme, c.self_log ? tp.wi.week : null)),
     c.self_log && list.length ? h('div', { class: 'sticky-save', style: 'flex-direction:column;align-items:stretch;gap:6px' },
       h('div', { class: 'flash' }),

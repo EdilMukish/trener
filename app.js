@@ -7,7 +7,7 @@ import {
 } from './logic.js';
 import { demoApi } from './demo.js';
 
-const APP_VERSION = 'v5'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v6'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -237,7 +237,7 @@ function viewHome() {
 
   const list = shown.length
     ? h('div', { class: 'cards' }, shown.map((c) => clientCard(c, status.get(c.id))))
-    : h('div', { class: 'empty' }, S.data.clients.length ? 'Никого не нашлось' : 'Пока нет клиентов. Добавь первого.');
+    : h('div', { class: 'empty' }, S.data.clients.length ? 'Никого не нашлось' : 'Клиентов пока нет. Нажми «+ Клиент», чтобы добавить первого.');
 
   return [
     topBar(
@@ -278,7 +278,7 @@ function clientCard(c, st) {
   else if (!st.started) meta.push(chip(`Старт ${fmtDay(c.start_date)}`, 'info'));
   else if (st.finished) meta.push(chip('12 недель пройдено', 'good'));
   else meta.push(chip(`Нед. ${st.week}/${WEEKS} · МЦ${st.meso}`));
-  if (st.lastDate) meta.push(chip(st.daysSince === 0 ? 'Был сегодня' : `Был ${st.daysSince} дн. назад`, st.daysSince >= 5 ? 'warn' : ''));
+  if (st.lastDate) meta.push(chip(st.daysSince === 0 ? 'Тренировка сегодня' : `Тренировка ${st.daysSince} дн. назад`, st.daysSince >= 5 ? 'warn' : ''));
   if (st.up) meta.push(chip(`↑ ${st.up}`, 'good'));
   if (st.down) meta.push(chip(`↓ ${st.down}`, 'bad'));
   if (st.regress.length) meta.push(chip('Регресс', 'bad'));
@@ -362,7 +362,7 @@ async function shareSheet(c) {
   }
   const url = `${location.origin}/c/${cur.share_token}`;
   sheet('Ссылка для клиента', h('div', { class: 'meso-box' },
-    h('p', { class: 'muted', style: 'margin:0', text: 'Клиент увидит свою программу на неделю и тренировку на сегодня. Анкету, FMS и заметки он не видит.' }),
+    h('p', { class: 'muted', style: 'margin:0', text: 'По ссылке клиент видит программу на неделю и тренировку на сегодня. Анкеты, FMS и твоих заметок там нет.' }),
     h('input', { class: 'input', value: url, readonly: true, onfocus: (e) => e.target.select() })),
   (wrap) => [
     h('button', { class: 'btn btn--ghost btn--danger', text: 'Новая ссылка', onclick: async () => {
@@ -421,7 +421,7 @@ function tabLog(c) {
           for (let k = wim; k < 4; k++) loads[k] = Math.max(Number(loads[k]) || 0, base + step);
           await save('plan_rows', { id: r.id, loads });
           e.target.disabled = true;
-          e.target.textContent = 'Вес на следующие недели поднят';
+          e.target.textContent = 'Вес на следующих неделях поднят';
         } }));
       }
       if (hint?.tone === 'bad' || hint?.tone === 'warn') {
@@ -575,7 +575,7 @@ function workoutBlock(c, m, w, list, flags) {
       select(PLACES, place, setPlace, { class: 'wo__place', label: `Где проходит ${w}` }),
       h('span', { class: 'spacer' }),
       h('button', { class: 'btn btn--small', text: '+ Упражнение', onclick: add })),
-    list.length ? list.map((r) => programRow(c, r, flags, place)) : h('div', { class: 'empty small', text: 'Пусто. Если тренировки нет в этом мезоцикле, оставь так.' }));
+    list.length ? list.map((r) => programRow(c, r, flags, place)) : h('div', { class: 'empty small', text: 'Упражнений нет. Если в этом мезоцикле такой тренировки нет, так и оставь.' }));
 }
 
 function nextBlock(b) {
@@ -668,14 +668,14 @@ function tabProgress(c) {
         h('div', { class: 'ex__sub num', text: `Нед. ${last.week}: ${fmtWeight(last.weight)} × ${last.reps}${last.rir !== null && last.rir !== undefined ? `, запас ${last.rir}` : ''}${t.pts.length > 1 ? ` · ${t.change >= 0 ? '+' : ''}${Math.round(t.change * 100)}% с начала` : ''}` }),
         h('div', { style: 'margin-top:6px' }, chip(label, tone))),
       spark(t.pts.map((p) => p.score), t.trend === 'down' || t.regress));
-  }) : h('div', { class: 'empty', text: 'Записей ещё нет. Результаты появятся после первой тренировки во вкладке «Тренировка».' });
+  }) : h('div', { class: 'empty', text: 'Записей пока нет. Они появятся после первой сохранённой тренировки.' });
 
   const pains = logs.filter((l) => Number(l.pain) >= 1).slice(0, 10);
 
   return h('div', {},
     bars,
     h('div', { class: 'section' }, h('h2', { class: 'h2', text: 'Сила по упражнениям' })),
-    h('p', { class: 'muted small', style: 'margin:-4px 0 10px', text: 'Оценка максимума по весу, повторам и запасу. Регресс — результат падает две недели подряд или запас упал при том же весе.' }),
+    h('p', { class: 'muted small', style: 'margin:-4px 0 10px', text: 'Расчётный максимум по весу, повторам и запасу. Регресс значит, что результат падает две недели подряд или запас упал при том же весе.' }),
     exList,
     pains.length ? h('div', {},
       h('div', { class: 'section' }, h('h2', { class: 'h2', text: 'Боль на тренировках' })),
@@ -738,7 +738,7 @@ function tabWeeks(c) {
     await save('clients', { id: c.id, weeks });
   };
   return h('div', {},
-    h('p', { class: 'muted small', style: 'margin:0 0 12px', text: 'Комментарий недели клиент видит на своей странице. На разгрузочной неделе вес умножается на коэффициент, подходов становится меньше.' }),
+    h('p', { class: 'muted small', style: 'margin:0 0 12px', text: 'Комментарий к неделе клиент видит у себя на странице. На разгрузочной неделе вес умножается на коэффициент, а подходов становится меньше.' }),
     h('div', { class: 'grid2', style: 'margin-bottom:14px' },
       field('Разгрузка: коэффициент веса', input(c.unload_factor, (v) => save('clients', { id: c.id, unload_factor: Number(String(v).replace(',', '.')) || 0.9 }), { inputmode: 'decimal' })),
       field('Разгрузка: минус подходов', input(c.unload_minus_sets, (v) => save('clients', { id: c.id, unload_minus_sets: Number(v) || 0 }), { inputmode: 'numeric' }))),

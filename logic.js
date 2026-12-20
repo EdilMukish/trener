@@ -170,7 +170,7 @@ export function fmsResult(fms = {}) {
     let asym = null;
     if (t.sides && l !== null && r !== null && l !== r) asym = l < r ? 'левая' : 'правая';
     let advice = '';
-    if (pain) advice = 'Боль → исключить паттерн; при сохранении боли — к врачу';
+    if (pain) advice = 'Боль: исключить это движение. Если боль не проходит, нужен врач';
     else if (asym) advice = 'Унилатеральные упражнения на слабую сторону';
     else if (score !== null && score <= 1) advice = 'Регрессии и корректирующие упражнения';
     return { ...t, l, r, pain, score, asym, advice };
@@ -204,7 +204,7 @@ export function rowWarnings(ex, flags, place) {
 
 export function parqStatus(parq = []) {
   const answers = Array.from({ length: 7 }, (_, i) => parq[i] ?? null);
-  if (answers.some((a) => a === 'Да')) return { tone: 'bad', text: 'Есть «Да» — нужен допуск врача' };
+  if (answers.some((a) => a === 'Да')) return { tone: 'bad', text: 'Есть ответ «Да»: нужен допуск врача' };
   if (answers.every((a) => a === 'Нет')) return { tone: 'good', text: 'Можно тренироваться' };
   return { tone: 'muted', text: 'Заполните все 7 ответов' };
 }
@@ -287,7 +287,7 @@ export function clientStatus(client, scheme, logs, today = new Date()) {
   if (!client.start_date) alerts.push({ tone: 'muted', text: 'Нет даты старта программы' });
   if (wi.started && !wi.finished && (daysSince === null ? daysBetween(client.start_date, today) >= 5 : daysSince >= 5)) {
     const self = selfLogs(client);
-    alerts.push({ tone: 'warn', text: daysSince === null ? (self ? 'Ещё не отметил ни одной тренировки' : 'Ещё ни одной тренировки') : (self ? `Не отмечал тренировки ${daysSince} дн.` : `Не тренировался ${daysSince} дн.`) });
+    alerts.push({ tone: 'warn', text: daysSince === null ? (self ? 'Пока нет отметок о тренировках' : 'Тренировок ещё не было') : (self ? `Нет отметок о тренировках ${daysSince} дн.` : `Нет тренировок ${daysSince} дн.`) });
   }
   if (recentPain.length) alerts.push({ tone: 'bad', text: `Боль 4+ (${recentPain.length}) за 2 недели` });
   if (regress.length) alerts.push({ tone: 'bad', text: `Регресс: ${regress.map((r) => shortName(r.name)).join(', ')}` });
