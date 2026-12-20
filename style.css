@@ -54,13 +54,10 @@ input, textarea { caret-color: var(--blue); }
 
 /* ---------- Знак: три дорожки ---------- */
 .mark { font: 800 19px/1 var(--font); letter-spacing: -.03em; display: inline-flex; align-items: center; gap: 9px; color: var(--ink); }
-.mark__lanes { display: inline-grid; gap: 3px; width: 22px; }
-.mark__lanes i { display: block; height: 3px; border-radius: 2px; background: var(--ink); }
-.mark__lanes i:nth-child(2) { background: var(--track); width: 70%; }
-.mark__lanes i:nth-child(3) { width: 45%; }
+.mark__lanes { display: inline-block; width: 24px; height: 24px; background: url('/icons/mark.svg') center / contain no-repeat; flex: none; }
+.mark__lanes i { display: none; }
 .mark--xl { font-size: 44px; letter-spacing: -.04em; gap: 14px; }
-.mark--xl .mark__lanes { width: 40px; gap: 5px; }
-.mark--xl .mark__lanes i { height: 6px; border-radius: 3px; }
+.mark--xl .mark__lanes { width: 48px; height: 48px; }
 
 /* ---------- Кнопки и поля ---------- */
 .btn {
