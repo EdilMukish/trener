@@ -3,7 +3,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-export const VERSION = 'v10'; // менять вместе с APP_VERSION в app.js
+export const VERSION = 'v11'; // менять вместе с APP_VERSION в app.js
 
 export function send(res, status, data) {
   res.statusCode = status;
@@ -15,7 +15,7 @@ export function send(res, status, data) {
 function env(name) {
   return (process.env[name] || process.env[name.toLowerCase()] || '').trim();
 }
-function need(name) {
+export function need(name) {
   const v = env(name);
   if (!v) throw new HttpError(500, `В Vercel не задан ${name}. Добавь его в Environment Variables и сделай Redeploy.`);
   return v;
