@@ -53,11 +53,11 @@ input, textarea { caret-color: var(--blue); }
 .ico { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
 /* ---------- Знак: три дорожки ---------- */
-.mark { font: 800 19px/1 var(--font); letter-spacing: -.03em; display: inline-flex; align-items: center; gap: 9px; color: var(--ink); }
-.mark__lanes { display: inline-block; width: 24px; height: 24px; background: url('/icons/mark.svg') center / contain no-repeat; flex: none; }
+.mark { font: 800 19px/1 var(--font); letter-spacing: -.03em; display: inline-flex; align-items: center; gap: 5px; color: var(--ink); }
+.mark__lanes { display: inline-block; width: 18px; height: 18px; background: url('/icons/mark.svg') center / contain no-repeat; flex: none; }
 .mark__lanes i { display: none; }
-.mark--xl { font-size: 44px; letter-spacing: -.04em; gap: 14px; }
-.mark--xl .mark__lanes { width: 48px; height: 48px; }
+.mark--xl { font-size: 44px; letter-spacing: -.04em; gap: 8px; }
+.mark--xl .mark__lanes { width: 38px; height: 38px; }
 
 /* ---------- Кнопки и поля ---------- */
 .btn {
