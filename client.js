@@ -45,7 +45,7 @@ async function load() {
 }
 
 function fail(msg) {
-  root.replaceChildren(h('div', { class: 'mark' }, h('span', { class: 'mark__lanes', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), 'ТРЕНЕР'), h('p', { class: 'cl__hello', text: 'Программа не открылась' }), h('p', { class: 'muted', text: msg }));
+  root.replaceChildren(h('div', { class: 'mark' }, h('span', { class: 'mark__lanes', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), 'trainee'), h('p', { class: 'cl__hello', text: 'Программа не открылась' }), h('p', { class: 'muted', text: msg }));
 }
 
 // Какая тренировка сегодня: по дням из схемы. Если сегодня отдых — ближайшая следующая.
@@ -79,7 +79,7 @@ function render() {
   else body = S.tab === 'today' ? viewToday(c, scheme, rows, warmups, now) : viewWeek(c, scheme, rows, now);
 
   root.replaceChildren(...[
-    h('div', { class: 'top' }, h('div', { class: 'mark' }, h('span', { class: 'mark__lanes', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), 'ТРЕНЕР'),
+    h('div', { class: 'top' }, h('div', { class: 'mark' }, h('span', { class: 'mark__lanes', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), 'trainee'),
       wi.started && !wi.finished ? chip(`Неделя ${wi.week} из ${WEEKS}`) : null),
     h('h1', { class: 'cl__hello', text: `Привет, ${c.first_name}` }),
     c.start_date ? weekLane(c, scheme, wi) : null,

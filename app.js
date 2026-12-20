@@ -7,7 +7,7 @@ import {
 } from './logic.js';
 import { demoApi } from './demo.js';
 
-const APP_VERSION = 'v8'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v9'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -215,7 +215,7 @@ function render() {
 
 function topBar(...right) {
   return h('header', { class: 'top' },
-    h('button', { class: 'mark', onclick: () => go('#/'), 'aria-label': 'Клиенты' }, markLanes(), 'ТРЕНЕР'),
+    h('button', { class: 'mark', onclick: () => go('#/'), 'aria-label': 'Клиенты' }, markLanes(), 'trainee'),
     h('div', { class: 'top__right' }, right, h('span', { class: 'saved', text: 'Сохранено' })));
 }
 

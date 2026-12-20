@@ -1,6 +1,6 @@
 {
-  "name": "Тренер",
-  "short_name": "Тренер",
+  "name": "trainee",
+  "short_name": "trainee",
   "description": "Кабинет тренера: клиенты, программы, прогресс",
   "start_url": "/",
   "scope": "/",
