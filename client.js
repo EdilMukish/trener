@@ -124,7 +124,10 @@ async function saveLogs(list, logWeek, btn) {
   const rows = list.map((r) => ({ plan_row_id: r.id, ...S.drafts[r.id] })).filter((d) => d && (d.reps !== '' || d.weight !== '' || d.pain !== '' || d.comment));
   if (!rows.length) return flash(btn, 'Впишите повторы хотя бы в одном упражнении');
   btn.disabled = true;
+  const label = btn.textContent;
+  btn.textContent = 'Сохраняю…';
   if (token === 'demo') {
+    btn.textContent = label;
     for (const d of rows) S.data.logs.unshift({ ...d, date: isoDate(new Date()), week: logWeek });
     btn.disabled = false;
     return flash(btn, `Сохранено: ${rows.length}. В демо результаты не уходят тренеру.`, true);
@@ -142,6 +145,7 @@ async function saveLogs(list, logWeek, btn) {
     flash(btn, e.message);
   } finally {
     btn.disabled = false;
+    btn.textContent = label;
   }
 }
 

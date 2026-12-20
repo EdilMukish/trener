@@ -7,7 +7,7 @@ import {
 } from './logic.js';
 import { demoApi } from './demo.js';
 
-const APP_VERSION = 'v3'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v4'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -448,6 +448,8 @@ function tabLog(c) {
     const todo = list.filter((r) => { const d = drafts.get(r.id); return d.reps !== '' || d.weight !== '' || d.pain !== '' || d.comment; });
     if (!todo.length) return toast('Нечего сохранять: впиши повторы хотя бы в одном упражнении', true);
     btn.disabled = true;
+    const label = btn.textContent;
+    btn.textContent = 'Сохраняю…';
     try {
       for (const r of todo) {
         const d = drafts.get(r.id);
@@ -464,6 +466,7 @@ function tabLog(c) {
     } catch (e) {
       toast(e.message, true);
       btn.disabled = false;
+      btn.textContent = label;
     }
   };
 
