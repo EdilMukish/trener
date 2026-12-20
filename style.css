@@ -296,3 +296,4 @@ a.btn { text-decoration: none; }
 .cl__lane { margin: 10px 0 18px; }
 .cl__lane .lane { margin-top: 0; }
 .cl__lane .lane i { height: 8px; border-radius: 4px; }
+.lock__note { margin: 6px 0 0; padding: 12px 14px; border-radius: var(--radius-s); background: var(--surface-2); color: var(--ink); font-size: 14px; }
