@@ -1,6 +1,7 @@
 {
   "functions": {
-    "api/data.js": { "includeFiles": "seed/**" }
+    "api/data.js": { "includeFiles": "seed/**" },
+    "api/ai.js": { "maxDuration": 60 }
   },
   "rewrites": [
     { "source": "/c/:k", "destination": "/client.html" }

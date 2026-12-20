@@ -7,7 +7,7 @@ import {
 } from './logic.js';
 import { demoApi } from './demo.js';
 
-const APP_VERSION = 'v10'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v11'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -58,6 +58,7 @@ function h(tag, props, ...kids) {
 }
 // Значки: тонкие линии одной толщины.
 const ICONS = {
+  spark: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3ZM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z',
   down: 'M12 5v14M6 13l6 6 6-6', up: 'M12 19V5M6 11l6-6 6 6', x: 'M6 6l12 12M18 6L6 18',
   fill: 'M4 12h14M13 6l6 6-6 6', back: 'M15 6l-6 6 6 6', alert: 'M12 8v5M12 16.5v.5M10.3 3.9 2.6 17.4A2 2 0 0 0 4.3 20.4h15.4a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z',
   clock: 'M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z', info: 'M12 11v5M12 8v.5M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
@@ -221,14 +222,25 @@ const today = () => new Date();
 window.addEventListener('hashchange', render);
 function go(hash) { location.hash = hash; }
 
+let lastKey = '';
 function render() {
   if (!S.data) return;
   const app = $('#app');
   const [, view, id] = (location.hash || '#/').split('/');
-  const parts = view === 'c' && byId(S.data.clients, id) ? viewClient(byId(S.data.clients, id)) : view === 'lib' ? viewLibrary() : viewHome();
+  const c = view === 'c' ? byId(S.data.clients, id) : null;
+  const parts = c ? viewClient(c) : view === 'lib' ? viewLibrary() : viewHome();
+  // Тот же экран и вкладка: остаёмся на месте. Другой экран или вкладка: наверх.
+  const key = `${c ? `c/${c.id}/${S.tab[c.id] || ''}` : view || 'home'}`;
+  const keep = key === lastKey, first = lastKey === '', y = window.scrollY;
+  lastKey = key;
   // Пустые части (null) пропускаем, иначе браузер печатает их словом «null».
   app.replaceChildren(...parts.flat(Infinity).filter((x) => x !== null && x !== undefined && x !== false));
-  window.scrollTo({ top: Math.min(window.scrollY, 0) });
+  window.scrollTo({ top: keep ? y : 0 });
+  // Мягкая подмена вместо резкой: короткое проявление нового содержимого.
+  if (!first && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    app.getAnimations().forEach((a) => a.cancel());
+    app.animate([{ opacity: keep ? 0.55 : 0 }, { opacity: 1 }], { duration: keep ? 140 : 180, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' });
+  }
 }
 
 function topBar(...right) {
@@ -407,7 +419,7 @@ function nextMonday() {
 }
 
 // ---------- Клиент ----------
-const TABS = [['log', 'Тренировка'], ['program', 'Программа'], ['progress', 'Прогресс'], ['weeks', 'Недели'], ['profile', 'Анкета']];
+const TABS = [['log', 'Тренировка'], ['program', 'Программа'], ['progress', 'Прогресс'], ['weeks', 'Недели'], ['profile', 'Анкета'], ['ai', 'Помощник']];
 
 function viewClient(c) {
   const tab = S.tab[c.id] || (c.start_date ? 'log' : 'program');
@@ -428,7 +440,7 @@ function viewClient(c) {
       st.alerts.map((a) => chip(a.text, a.tone === 'info' ? 'info' : a.tone))));
   const tabs = h('nav', { class: 'tabs', role: 'tablist' }, TABS.map(([id, name]) =>
     h('button', { class: `tab${tab === id ? ' is-active' : ''}`, role: 'tab', text: name, onclick: () => { S.tab[c.id] = id; render(); } })));
-  const body = { log: tabLog, program: tabProgram, progress: tabProgress, weeks: tabWeeks, profile: tabProfile }[tab](c);
+  const body = { log: tabLog, program: tabProgram, progress: tabProgress, weeks: tabWeeks, profile: tabProfile, ai: tabChat }[tab](c);
   return [topBar(h('button', { class: 'btn btn--ghost btn--small', onclick: () => go('#/lib'), text: 'Упражнения' })), head, tabs, body];
 }
 
@@ -596,6 +608,7 @@ function tabProgram(c) {
   const mesoTabs = h('div', { class: 'row', style: 'margin-bottom:12px' },
     h('div', { class: 'seg' }, [1, 2, 3].map((i) => h('button', { class: i === m ? 'is-active' : '', text: `МЦ${i} · нед. ${i * 4 - 3}–${i * 4}`, onclick: () => { S.meso[c.id] = i; render(); } }))),
     h('span', { class: 'spacer' }),
+    h('button', { class: 'btn btn--small', text: 'ИИ: составить', onclick: () => aiProgramSheet(c, m) }),
     m > 1 ? h('button', { class: 'btn btn--small', text: `Скопировать из МЦ${m - 1}`, onclick: () => copyMeso(c, m - 1, m) }) : null);
 
   const ph = (k) => (scheme?.meso?.[m - 1]?.[k] ?? '');
@@ -654,7 +667,7 @@ function workoutBlock(c, m, w, list, flags) {
       select(PLACES, place, setPlace, { class: 'wo__place', label: `Где проходит ${w}` }),
       h('span', { class: 'spacer' }),
       h('button', { class: 'btn btn--small', text: '+ Упражнение', onclick: add })),
-    list.length ? list.map((r) => programRow(c, r, flags, place)) : h('div', { class: 'empty small', text: 'Упражнений нет. Если в этом мезоцикле такой тренировки нет, так и оставь.' }));
+    list.length ? list.map((r) => programRow(c, r, flags, place, list)) : h('div', { class: 'empty small', text: 'Упражнений нет. Если в этом мезоцикле такой тренировки нет, так и оставь.' }));
 }
 
 function nextBlock(b) {
@@ -663,7 +676,7 @@ function nextBlock(b) {
   return mt[2] === '1' ? `${mt[1]}2` : `${String.fromCharCode(mt[1].charCodeAt(0) + 1)}1`;
 }
 
-function programRow(c, r, flags, place) {
+function programRow(c, r, flags, place, siblings = []) {
   const ex = exOf(r);
   const warns = rowWarnings(ex, flags, place);
   const upd = (patch) => save('plan_rows', { id: r.id, ...patch });
@@ -689,6 +702,7 @@ function programRow(c, r, flags, place) {
         h('input', { class: 'input', value: r.block ?? '', 'aria-label': 'Блок', onchange: (e) => upd({ block: e.target.value.toUpperCase() }) }),
         h('input', { class: 'input ex-input', value: r.name, list: `exlist-${place}`, 'aria-label': 'Упражнение', onchange: async (e) => { const name = e.target.value.trim(); if (!name) return; await swapExercise(r, name); render(); } }),
         h('div', { class: 'prow__acts' },
+          h('button', { class: 'icon', title: 'Подобрать замену (ИИ)', 'aria-label': 'Подобрать замену с помощью ИИ', onclick: () => aiSwapSheet(c, r, place, flags, siblings) }, icon('spark')),
           ex?.regression ? h('button', { class: 'icon', title: `Проще: ${ex.regression}`, 'aria-label': 'Заменить на регрессию', onclick: async () => { await swapExercise(r, ex.regression); render(); } }, icon('down')) : null,
           ex?.progression ? h('button', { class: 'icon', title: `Сложнее: ${ex.progression}`, 'aria-label': 'Заменить на прогрессию', onclick: async () => { await swapExercise(r, ex.progression); render(); } }, icon('up')) : null,
           h('button', { class: 'icon', title: 'Удалить', 'aria-label': 'Удалить упражнение', onclick: () => removeWithUndo('plan_rows', r, `«${r.name}» удалено из программы`) }, icon('x')))),
@@ -716,6 +730,199 @@ async function copyMeso(c, from, to) {
   if (places[from]) { places[to] = { ...places[from] }; await save('clients', { id: c.id, places }, true); }
   toast(`Скопировано: ${out.length}`);
   render();
+}
+
+// ---------- ИИ-помощник ----------
+// Имя и контакты клиента на сервер ИИ не уходят: только анкета, FMS и цифры.
+const AI = { review: {}, chat: {}, busy: {} }; // по id клиента
+
+async function ai(op, payload) {
+  if (DEMO) { toast('В демо ИИ недоступен: нужен свой вход и ключ Anthropic', true); throw new Error('demo'); }
+  const r = await fetch('/api/ai', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-app-password': S.pw },
+    body: JSON.stringify({ op, ...payload }),
+  });
+  const data = await r.json().catch(() => ({}));
+  if (r.status === 401) { logout('Неверный пароль'); throw new Error('Неверный пароль'); }
+  if (!r.ok) throw new Error(data.error || `Ошибка ${r.status}`);
+  return data;
+}
+
+function aiBase(c) {
+  const fms = fmsResult(c.fms);
+  return {
+    client: { sex: c.sex, age: c.age, height: c.height, weight: c.weight, level: c.level, goal: c.goal, format: formatOf(c).label, equipment: c.equipment, notes: (c.notes || '').slice(0, 300) },
+    flags: activeFlags(c),
+    fms: { total: fms.total, risk: fms.risk, tests: fms.rows.filter((x) => x.score !== null).map((x) => ({ test: x.name.split(' (')[0], score: x.score, asym: x.asym, pain: x.pain })) },
+    scheme: schemeOf(c)?.name || null,
+  };
+}
+
+function aiProgress(c) {
+  const logs = logsOf(c);
+  const wi = weekInfo(c.start_date, today());
+  const progRows = rowsOf(c).map((r) => ({ meso: r.meso, workout: r.workout, name: r.name, sets: r.sets, reps: r.reps }));
+  return {
+    ...aiBase(c),
+    week: wi.week,
+    program: progRows,
+    trends: exerciseTrends(logs).map((t) => ({ name: t.name, trend: t.trend, regress: t.regress ? t.why : null, changePct: Math.round(t.change * 100), points: t.pts.slice(-6).map((p) => ({ week: p.week, kg: p.weight, reps: p.reps, rir: p.rir })) })),
+    attendance: attendance(c, schemeOf(c), logs).filter((a) => a.week <= wi.week && a.plan).map((a) => ({ week: a.week, done: a.fact, plan: a.plan })),
+    pains: logs.filter((l) => Number(l.pain) >= 1).slice(0, 10).map((l) => ({ name: l.name, week: l.week, pain: l.pain, comment: l.comment || '' })),
+    measurements: S.data.measurements.filter((x) => x.client_id === c.id).map((x) => ({ date: x.date, weight: x.weight, waist: x.waist, hips: x.hips, chest: x.chest })),
+  };
+}
+
+// Кнопка, пока идёт запрос: блокируется и меняет подпись.
+async function aiBusy(btn, label, fn) {
+  const old = btn.textContent;
+  btn.disabled = true; btn.textContent = label;
+  try { return await fn(); } finally { btn.disabled = false; btn.textContent = old; }
+}
+
+// --- Программа на мезоцикл ---
+function aiProgramSheet(c, m) {
+  const info = mesoInfo(c, schemeOf(c), m);
+  const wishes = h('textarea', { class: 'textarea', rows: '3', placeholder: 'Например: больше упражнений на спину, без прыжков, тренировки по 45 минут' });
+  const form = h('div', { class: 'meso-box' },
+    field('Пожелания (необязательно)', wishes),
+    h('p', { class: 'muted small', style: 'margin:0', text: 'ИИ соберёт черновик из вашей библиотеки с учётом ограничений, FMS и места тренировки. Перед добавлением его можно просмотреть. Имя и контакты клиента не отправляются.' }));
+  const body = h('div', { class: 'meso-box' }, form);
+  let result = null;
+  const go = h('button', { class: 'btn btn--primary', text: 'Составить' });
+  sheet(`ИИ: программа МЦ${m}`, body, (wrap) => {
+    go.onclick = async () => {
+      if (result) return apply(wrap);
+      body.replaceChildren(h('p', { class: 'muted', text: 'Составляю программу, это может занять до минуты…' }));
+      try {
+        const perWeek = Math.min(4, Math.max(1, Number(info.per_week) || 3));
+        const places = {};
+        for (let i = 1; i <= perWeek; i++) places[`T${i}`] = placeOf(c, m, `T${i}`);
+        const mine = rowsOf(c);
+        const ctx = {
+          ...aiBase(c),
+          meso: { n: m, goal: info.goal, per_week: perWeek, days: info.days, rir: info.rir, reps_rest: info.reps_rest },
+          places, defaultPlace: formatOf(c).place,
+          existing: mine.filter((r) => r.meso === m).map((r) => r.name),
+          previous: [...new Set(mine.filter((r) => r.meso < m).map((r) => r.name))].slice(0, 40),
+        };
+        result = await aiBusy(go, 'Составляю…', () => ai('program', { ctx, wishes: wishes.value.trim() }));
+      } catch (e) {
+        if (e.message !== 'demo') toast(e.message, true);
+        body.replaceChildren(form);
+        return;
+      }
+      showPreview();
+    };
+    return [h('button', { class: 'btn btn--ghost', onclick: () => wrap.remove(), text: 'Отмена' }), go];
+  });
+
+  function showPreview() {
+    const byW = {};
+    for (const r of result.rows) (byW[r.workout] ||= []).push(r);
+    const exist = rowsOf(c).filter((r) => r.meso === m).length;
+    body.replaceChildren(...[
+      result.rationale ? h('p', { class: 'small', style: 'margin:0', text: result.rationale }) : null,
+      exist ? h('p', { class: 'warn small', style: 'margin:0', text: `В МЦ${m} уже есть упражнения (${exist}): новые добавятся к ним.` }) : null,
+      Object.keys(byW).sort().map((w) => h('div', { class: 'ai-wo' }, h('b', { text: w }),
+        byW[w].map((r) => h('div', { class: 'ai-row' }, h('span', { class: 'ai-row__b', text: r.block }), h('span', { text: r.name }), h('span', { class: 'muted num', text: `${r.sets}×${r.reps}` }))))),
+      result.dropped.length ? h('p', { class: 'muted small', style: 'margin:0', text: `Отброшено ${result.dropped.length}: ${result.dropped.slice(0, 3).join('; ')}${result.dropped.length > 3 ? '…' : ''}` }) : null,
+      !result.rows.length ? h('p', { class: 'warn', text: 'Подходящих упражнений не получилось. Попробуй ещё раз или измени пожелания.' }) : null].flat(Infinity).filter(Boolean));
+    go.textContent = result.rows.length ? `Добавить (${result.rows.length})` : 'Закрыть';
+    if (!result.rows.length) { result = null; go.onclick = () => document.querySelector('.sheet')?.remove(); }
+  }
+
+  async function apply(wrap) {
+    const next = {};
+    const rows = result.rows.map((r) => {
+      const ex = exByName(r.name);
+      const base = (next[r.workout] ??= rowsFor(rowsOf(c), m, r.workout).length);
+      next[r.workout] = base + 1;
+      return { client_id: c.id, meso: m, workout: r.workout, block: r.block, ord: base, exercise_id: ex?.id || null, name: r.name, sets: r.sets, reps: r.reps, tempo: r.tempo || null, rest: r.rest || null, note: r.note || null, loads: [null, null, null, null] };
+    });
+    try {
+      const { rows: out } = await aiBusy(go, 'Добавляю…', () => api('saveMany', { table: 'plan_rows', rows }));
+      S.data.plan_rows.push(...out);
+      wrap.remove(); render();
+      toast(`Добавлено: ${out.length}. Проверь веса и подходы`);
+    } catch (e) { toast(e.message, true); }
+  }
+}
+
+// --- Замена упражнения ---
+function aiSwapSheet(c, r, place, flags, siblings) {
+  const reason = h('input', { class: 'input', placeholder: 'Почему меняем? Например: болит колено, нет штанги' });
+  const list = h('div', { class: 'ai-opts' });
+  const go = h('button', { class: 'btn btn--primary', text: 'Подобрать' });
+  sheet('ИИ: замена упражнения', h('div', { class: 'meso-box' },
+    h('p', { class: 'small', style: 'margin:0' }, 'Сейчас: ', h('b', { text: r.name })),
+    field('Причина (необязательно)', reason), list), (wrap) => {
+    go.onclick = async () => {
+      list.replaceChildren();
+      try {
+        const ctx = { client: aiBase(c).client, flags, place, reason: reason.value.trim(), row: { name: r.name, workout: r.workout, sets: r.sets, reps: r.reps }, used: siblings.map((x) => x.name) };
+        const { options } = await aiBusy(go, 'Подбираю…', () => ai('swap', { ctx }));
+        if (!options.length) list.append(h('p', { class: 'muted small', text: 'Подходящих замен не нашлось.' }));
+        for (const o of options) {
+          list.append(h('button', { class: 'ai-opt', onclick: async () => { await swapExercise(r, o.name); wrap.remove(); render(); toast(`Заменено на «${o.name}»`); } },
+            h('b', { text: o.name }), h('span', { class: 'muted small', text: o.why })));
+        }
+      } catch (e) { if (e.message !== 'demo') toast(e.message, true); }
+    };
+    return [h('button', { class: 'btn btn--ghost', onclick: () => wrap.remove(), text: 'Отмена' }), go];
+  });
+}
+
+// --- Разбор прогресса (карточка на вкладке «Прогресс») ---
+function aiReviewCard(c) {
+  const st = AI.review[c.id];
+  const out = h('div', { class: 'ai-text', text: st?.text || '' });
+  const btn = h('button', { class: 'btn btn--small', text: st ? 'Обновить разбор' : 'Разобрать прогресс' });
+  btn.onclick = async () => {
+    try {
+      const { text } = await aiBusy(btn, 'Анализирую…', () => ai('review', { ctx: aiProgress(c) }));
+      AI.review[c.id] = { text }; out.textContent = text; btn.textContent = 'Обновить разбор'; out.hidden = false;
+    } catch (e) { if (e.message !== 'demo') toast(e.message, true); }
+  };
+  out.hidden = !st;
+  return h('div', { class: 'card ai-card' },
+    h('div', { class: 'row' }, h('b', { text: 'Разбор от ИИ' }), h('span', { class: 'spacer' }), btn),
+    h('p', { class: 'muted small', style: 'margin:6px 0 0', text: 'Короткая сводка по записям тренировок: что растёт, где проблемы, что менять. Это ориентир, решение за вами.' }),
+    out);
+}
+
+// --- Вкладка «Помощник»: чат по клиенту ---
+function tabChat(c) {
+  const msgs = (AI.chat[c.id] ||= []);
+  const list = h('div', { class: 'ai-chat' });
+  const draw = () => {
+    list.replaceChildren(...msgs.map((m) => h('div', { class: `ai-msg ai-msg--${m.role}`, text: m.content })));
+    list.scrollTop = list.scrollHeight;
+  };
+  const box = h('textarea', { class: 'textarea', rows: '2', placeholder: 'Спросите про клиента, программу или прогресс' });
+  const send = h('button', { class: 'btn btn--primary', text: 'Спросить' });
+  const quickRow = h('div', { class: 'row', style: 'margin:10px 0' });
+  const ask = async (text) => {
+    text = (text ?? box.value).trim();
+    if (!text) return;
+    box.value = ''; quickRow.remove();
+    msgs.push({ role: 'user', content: text }); draw();
+    try {
+      const { text: answer } = await aiBusy(send, 'Думаю…', () => ai('chat', { ctx: aiProgress(c), messages: msgs }));
+      msgs.push({ role: 'assistant', content: answer });
+    } catch (e) { msgs.pop(); box.value = text; if (e.message !== 'demo') toast(e.message, true); }
+    draw();
+  };
+  send.onclick = () => ask();
+  box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); ask(); } });
+  const quick = ['Что поменять в следующем мезоцикле?', 'Почему может не расти прогресс?', 'Какие упражнения проще при его ограничениях?'];
+  draw();
+  return h('div', {},
+    h('p', { class: 'muted small', style: 'margin:0 0 10px', text: 'ИИ видит анкету, FMS, программу и записи этого клиента без имени и контактов. Это ориентир, не диагноз.' }),
+    list,
+    msgs.length ? null : (quickRow.append(...quick.map((q) => h('button', { class: 'btn btn--ghost btn--small', text: q, onclick: () => ask(q) }))), quickRow),
+    h('div', { style: 'display:grid;gap:8px;margin-top:10px' }, box, h('div', { class: 'row' }, h('span', { class: 'muted small', text: 'Cmd+Enter: отправить' }), h('span', { class: 'spacer' }), msgs.length ? h('button', { class: 'btn btn--ghost btn--small', text: 'Очистить', onclick: () => { msgs.length = 0; render(); } }) : null, send)));
 }
 
 // ---------- Вкладка «Прогресс» ----------
@@ -753,6 +960,7 @@ function tabProgress(c) {
 
   return h('div', {},
     bars,
+    aiReviewCard(c),
     h('div', { class: 'section' }, h('h2', { class: 'h2', text: 'Сила по упражнениям' })),
     h('p', { class: 'muted small', style: 'margin:-4px 0 10px', text: 'Расчётный максимум по весу, повторам и запасу. Регресс значит, что результат падает две недели подряд или запас упал при том же весе.' }),
     exList,
