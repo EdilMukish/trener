@@ -6,6 +6,19 @@ export const WORKOUTS = ['T1', 'T2', 'T3', 'T4'];
 export const PLACES = ['Зал', 'Дом', 'Площадка'];
 export const FLAGS = ['Плечо', 'Поясница-экстензия', 'Поясница-флексия', 'Колено', 'Другое'];
 export const FORMAT = 'Чередующиеся сеты (A1–A2; B1–B2; C1–C2)';
+// Формат работы с клиентом: где он тренируется и кто отмечает результаты.
+export const CLIENT_FORMATS = [
+  { id: 'gym', label: 'В зале', place: 'Зал', self: false },
+  { id: 'home', label: 'Дома', place: 'Дом', self: true },
+  { id: 'remote', label: 'Удалённо', place: 'Дом', self: true },
+];
+export function formatOf(client) { return CLIENT_FORMATS.find((f) => f.id === client?.format) || CLIENT_FORMATS[0]; }
+// Место тренировки: своё у тренировки или по формату клиента.
+export function placeOf(client, meso, workout) {
+  return ((client?.places || {})[meso] || (client?.places || {})[String(meso)] || {})[workout] || formatOf(client).place;
+}
+// Сам ли клиент отмечает результаты (дома и удалённо — да).
+export function selfLogs(client) { return formatOf(client).self; }
 const DAY_NAMES = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 
 // ---------- Даты ----------
@@ -273,7 +286,8 @@ export function clientStatus(client, scheme, logs, today = new Date()) {
   const alerts = [];
   if (!client.start_date) alerts.push({ tone: 'muted', text: 'Нет даты старта программы' });
   if (wi.started && !wi.finished && (daysSince === null ? daysBetween(client.start_date, today) >= 5 : daysSince >= 5)) {
-    alerts.push({ tone: 'warn', text: daysSince === null ? 'Ещё ни одной тренировки' : `Не тренировался ${daysSince} дн.` });
+    const self = selfLogs(client);
+    alerts.push({ tone: 'warn', text: daysSince === null ? (self ? 'Ещё не отметил ни одной тренировки' : 'Ещё ни одной тренировки') : (self ? `Не отмечал тренировки ${daysSince} дн.` : `Не тренировался ${daysSince} дн.`) });
   }
   if (recentPain.length) alerts.push({ tone: 'bad', text: `Боль 4+ (${recentPain.length}) за 2 недели` });
   if (regress.length) alerts.push({ tone: 'bad', text: `Регресс: ${regress.map((r) => shortName(r.name)).join(', ')}` });

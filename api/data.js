@@ -3,7 +3,7 @@ import { send, fail, checkPassword, readBody, sb, ensureSeed, token, HttpError }
 
 // Какие поля можно менять в каждой таблице.
 const TABLES = {
-  clients: ['name', 'sex', 'age', 'height', 'weight', 'level', 'goal', 'contact', 'notes', 'archived', 'parq', 'consent_date', 'fms', 'manual_flags', 'scheme_id', 'start_date', 'meso', 'weeks', 'places', 'unload_factor', 'unload_minus_sets'],
+  clients: ['name', 'sex', 'age', 'height', 'weight', 'level', 'goal', 'contact', 'notes', 'format', 'equipment', 'archived', 'parq', 'consent_date', 'fms', 'manual_flags', 'scheme_id', 'start_date', 'meso', 'weeks', 'places', 'unload_factor', 'unload_minus_sets'],
   plan_rows: ['client_id', 'meso', 'workout', 'block', 'ord', 'exercise_id', 'name', 'sets', 'reps', 'tempo', 'rest', 'loads', 'note'],
   logs: ['client_id', 'plan_row_id', 'name', 'week', 'workout', 'date', 'weight', 'reps', 'rir', 'pain', 'comment'],
   measurements: ['client_id', 'date', 'weight', 'waist', 'hips', 'chest'],

@@ -1,27 +1,79 @@
-// GET /api/share?k=… — страница клиента: только программа и недели, без анкеты и данных о здоровье.
-import { send, fail, sb } from './_lib.js';
+// /api/share?k=… — страница клиента по его личной ссылке.
+// GET: программа, недели и недавние результаты (без анкеты и данных о здоровье).
+// POST: клиент, который тренируется дома или удалённо, сам отмечает результаты своей тренировки.
+import { send, fail, sb, readBody, HttpError } from './_lib.js';
+
+const UUID = /^[0-9a-f-]{36}$/i;
+const SELF = ['home', 'remote'];
+
+async function clientByToken(k) {
+  if (!/^[A-Za-z0-9_-]{16,64}$/.test(k)) throw new HttpError(404, 'Ссылка не найдена');
+  const found = await sb(`clients?share_token=eq.${k}&archived=is.false&select=id,name,format,equipment,start_date,scheme_id,meso,weeks,places,unload_factor,unload_minus_sets`);
+  if (!found[0]) throw new HttpError(404, 'Ссылка не найдена или больше не работает. Попросите у тренера новую.');
+  return found[0];
+}
+
+function isoDaysAgo(n) {
+  return new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+}
+
+function num(v, min, max) {
+  if (v === '' || v === null || v === undefined) return null;
+  const n = Number(String(v).replace(',', '.'));
+  if (!Number.isFinite(n) || n < min || n > max) throw new HttpError(400, 'Проверьте числа: вес, повторы, запас и боль');
+  return n;
+}
 
 export default async function handler(req, res) {
   try {
-    const k = String(new URL(req.url, 'http://x').searchParams.get('k') || '');
-    if (!/^[A-Za-z0-9_-]{16,64}$/.test(k)) return send(res, 404, { error: 'Ссылка не найдена' });
-    const found = await sb(`clients?share_token=eq.${k}&archived=is.false&select=id,name,start_date,scheme_id,meso,weeks,places,unload_factor,unload_minus_sets`);
-    const c = found[0];
-    if (!c) return send(res, 404, { error: 'Ссылка не найдена или больше не работает. Попросите у тренера новую.' });
-    const [schemes, rows, warmups] = await Promise.all([
+    const url = new URL(req.url, 'http://x');
+
+    if (req.method === 'POST') {
+      const body = await readBody(req);
+      const c = await clientByToken(String(body.k || ''));
+      if (!SELF.includes(c.format)) throw new HttpError(403, 'Результаты записывает тренер на тренировке');
+      const items = Array.isArray(body.rows) ? body.rows.slice(0, 20) : [];
+      if (!items.length) throw new HttpError(400, 'Нечего сохранять');
+      const date = String(body.date || '');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < isoDaysAgo(8) || date > isoDaysAgo(-2)) throw new HttpError(400, 'Дату можно выбрать только за последнюю неделю');
+      const week = num(body.week, 1, 12);
+      if (!week) throw new HttpError(400, 'Неверная неделя');
+      const ids = items.map((r) => r.plan_row_id).filter((id) => UUID.test(String(id)));
+      if (ids.length !== items.length) throw new HttpError(400, 'Неверное упражнение');
+      const own = await sb(`plan_rows?client_id=eq.${c.id}&id=in.(${ids.join(',')})&select=id,name,workout`);
+      const byId = Object.fromEntries(own.map((r) => [r.id, r]));
+      const out = [];
+      for (const it of items) {
+        const row = byId[it.plan_row_id];
+        if (!row) throw new HttpError(400, 'Это упражнение не из вашей программы');
+        const data = {
+          client_id: c.id, plan_row_id: row.id, name: row.name, workout: row.workout, week, date,
+          weight: num(it.weight, 0, 500), reps: num(it.reps, 0, 500), rir: num(it.rir, 0, 10), pain: num(it.pain, 0, 10),
+          comment: it.comment ? String(it.comment).slice(0, 500) : null, by_client: true,
+        };
+        const saved = await sb('logs?on_conflict=plan_row_id,date', { method: 'POST', body: JSON.stringify(data), headers: { Prefer: 'return=representation,resolution=merge-duplicates' } });
+        out.push(saved[0]);
+      }
+      return send(res, 200, { saved: out.length, logs: out.map(({ plan_row_id, name, date: d, week: w, weight, reps, rir, pain, comment }) => ({ plan_row_id, name, date: d, week: w, weight, reps, rir, pain, comment })) });
+    }
+
+    const c = await clientByToken(String(url.searchParams.get('k') || ''));
+    const [schemes, rows, warmups, logs] = await Promise.all([
       c.scheme_id ? sb(`schemes?id=eq.${c.scheme_id}&select=meso,unload_weeks`) : [],
       sb(`plan_rows?client_id=eq.${c.id}&select=id,meso,workout,block,ord,exercise_id,name,sets,reps,tempo,rest,loads,note&order=ord.asc`),
       sb('warmups?select=kind,phase,name,dose,note,ord&order=ord.asc'),
+      sb(`logs?client_id=eq.${c.id}&date=gte.${isoDaysAgo(60)}&select=plan_row_id,name,date,week,weight,reps,rir,pain,comment&order=date.desc`),
     ]);
     const exIds = [...new Set(rows.map((r) => r.exercise_id).filter(Boolean))];
     const ex = exIds.length ? await sb(`exercises?id=in.(${exIds.join(',')})&select=id,video`) : [];
     const video = Object.fromEntries(ex.filter((e) => e.video).map((e) => [e.id, e.video]));
     const { id, scheme_id, name, ...client } = c;
     send(res, 200, {
-      client: { ...client, first_name: String(c.name || '').split(/\s+/)[0] },
+      client: { ...client, first_name: String(name || '').split(/\s+/)[0], self_log: SELF.includes(c.format) },
       scheme: schemes[0] || null,
-      rows: rows.map(({ id: _id, exercise_id, ...r }) => ({ ...r, video: video[exercise_id] || null })),
+      rows: rows.map(({ exercise_id, ...r }) => ({ ...r, video: video[exercise_id] || null })),
       warmups,
+      logs,
     });
   } catch (e) {
     fail(res, e);

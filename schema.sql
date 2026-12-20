@@ -51,6 +51,8 @@ create table if not exists public.clients (
   goal          text,
   contact       text,
   notes         text,
+  format        text not null default 'gym',  -- gym (в зале) | home (дома) | remote (удалённо)
+  equipment     text,                         -- инвентарь дома
   archived      boolean not null default false,
   share_token   text unique,                 -- ссылка для клиента: только его неделя, без анкеты
   parq          jsonb not null default '[]', -- 7 ответов: "Да" | "Нет" | null
@@ -99,6 +101,7 @@ create table if not exists public.logs (
   rir         int,
   pain        int,
   comment     text,
+  by_client   boolean not null default false, -- отметил сам клиент по своей ссылке
   unique (plan_row_id, date)
 );
 create index if not exists logs_client_idx on public.logs (client_id, date desc);
@@ -112,6 +115,11 @@ create table if not exists public.measurements (
   hips      numeric,
   chest     numeric
 );
+
+-- Для базы, созданной первой версией файла: новые поля.
+alter table public.clients add column if not exists format text not null default 'gym';
+alter table public.clients add column if not exists equipment text;
+alter table public.logs add column if not exists by_client boolean not null default false;
 
 -- Доступ только с сервера приложения (секретный ключ). Из браузера напрямую нельзя.
 alter table public.exercises    enable row level security;

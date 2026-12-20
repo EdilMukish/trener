@@ -1,12 +1,12 @@
 // Страница клиента: неделя и тренировка на сегодня. Только чтение.
 import {
   WEEKS, isoDate, fmtDay, toDate, weekInfo, mesoOf, wimOf, mesoInfo, weekMeta, planFor, fmtWeight,
-  weekSchedule, rowsFor, workoutsWithRows, dayName, weekday, weekStart,
+  weekSchedule, rowsFor, workoutsWithRows, dayName, weekday, weekStart, placeOf, targetReps, weightHint,
 } from './logic.js';
 
 const root = document.getElementById('cl');
 const token = (location.pathname.match(/^\/c\/([A-Za-z0-9_-]+)/) || [])[1] || new URLSearchParams(location.search).get('k') || '';
-const S = { tab: 'today', pick: null, weekView: null, data: null };
+const S = { tab: 'today', pick: null, weekView: null, data: null, drafts: {}, saving: false };
 
 function h(tag, props, ...kids) {
   const el = document.createElement(tag);
@@ -24,7 +24,6 @@ function h(tag, props, ...kids) {
   return el;
 }
 const chip = (text, tone = '') => h('span', { class: `chip${tone ? ` chip--${tone}` : ''}`, text });
-const placeOf = (c, meso, w) => (c.places?.[meso] || c.places?.[String(meso)] || {})[w] || 'Зал';
 
 async function load() {
   if (!token) return fail('Ссылка неполная. Попросите тренера прислать её ещё раз.');
@@ -80,7 +79,56 @@ function render() {
     tabs, body);
 }
 
-function exerciseCard(r, week, c, scheme) {
+// Поля для своей записи результатов (дома и удалённо).
+function logFields(r, p, logWeek, c, scheme) {
+  const today = isoDate(new Date());
+  const saved = (S.data.logs || []).find((l) => l.plan_row_id === r.id && l.date === today);
+  const prev = (S.data.logs || []).filter((l) => l.name === r.name && l.date < today)[0];
+  const d = S.drafts[r.id] ||= { weight: saved?.weight ?? '', reps: saved?.reps ?? '', rir: saved?.rir ?? '', pain: saved?.pain ?? '', comment: saved?.comment ?? '' };
+  const hintEl = h('div', { class: 'hint' });
+  const upd = () => {
+    const unload = weekMeta(c, scheme, logWeek).type === 'Разгрузка';
+    const hint = weightHint({ planWeight: p.weight, factWeight: d.weight === '' ? null : d.weight, reps: d.reps, target: targetReps(p.reps), rir: d.rir, pain: d.pain, unload });
+    hintEl.className = `hint${hint ? ` hint--${hint.tone}` : ''}`;
+    hintEl.textContent = hint?.tone === 'bad' ? '⚠ Боль: остановитесь и напишите тренеру' : (hint?.text || '');
+  };
+  const box = (key, label, ph) => h('label', {}, h('span', { class: 'prow__lbl', text: label }),
+    h('input', { class: 'input num', inputmode: 'decimal', value: d[key], placeholder: ph ?? '', oninput: (e) => { d[key] = e.target.value.replace(',', '.'); upd(); } }));
+  upd();
+  return h('div', { style: 'margin-top:12px;display:grid;gap:8px' },
+    prev ? h('div', { class: 'small muted num', text: `Прошлый раз ${fmtDay(prev.date)}: ${fmtWeight(prev.weight)} × ${prev.reps ?? '—'}, запас ${prev.rir ?? '—'}` }) : null,
+    h('div', { class: 'lrow__inputs' }, box('weight', 'Вес, кг', p.weight ?? ''), box('reps', 'Повторы', targetReps(p.reps) ?? ''), box('rir', 'Запас'), box('pain', 'Боль 0–10')),
+    h('input', { class: 'input', value: d.comment, placeholder: 'Как прошло (по желанию)', oninput: (e) => { d.comment = e.target.value; } }),
+    hintEl);
+}
+
+async function saveLogs(list, logWeek, btn) {
+  const rows = list.map((r) => ({ plan_row_id: r.id, ...S.drafts[r.id] })).filter((d) => d && (d.reps !== '' || d.weight !== '' || d.pain !== '' || d.comment));
+  if (!rows.length) return flash(btn, 'Впишите повторы хотя бы в одном упражнении');
+  btn.disabled = true;
+  try {
+    const r = await fetch('/api/share', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ k: token, date: isoDate(new Date()), week: logWeek, rows }) });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || 'Не сохранилось');
+    for (const l of data.logs) {
+      S.data.logs = (S.data.logs || []).filter((x) => !(x.plan_row_id === l.plan_row_id && x.date === l.date));
+      S.data.logs.unshift(l);
+    }
+    flash(btn, `Сохранено: ${data.saved}. Тренер увидит результаты.`, true);
+  } catch (e) {
+    flash(btn, e.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function flash(btn, text, ok = false) {
+  const el = btn.parentElement.querySelector('.flash');
+  el.textContent = text;
+  el.className = `flash hint hint--${ok ? 'good' : 'bad'}`;
+}
+
+function exerciseCard(r, week, c, scheme, logWeek) {
   const p = planFor(r, week, c, scheme);
   return h('div', { class: 'ex-card' },
     r.block ? h('div', { class: 'ex-card__block', text: r.block }) : null,
@@ -91,7 +139,8 @@ function exerciseCard(r, week, c, scheme) {
       p.tempo ? chip(`темп ${p.tempo}`, 'muted') : null,
       p.rest ? chip(`отдых ${/\D/.test(p.rest) ? p.rest : `${p.rest} с`}`, 'muted') : null),
     r.note ? h('div', { class: 'ex-card__note', text: r.note }) : null,
-    r.video && /^https?:\/\//.test(r.video) ? h('div', { style: 'margin-top:8px' }, h('a', { href: r.video, target: '_blank', rel: 'noopener noreferrer', text: 'Видео техники' })) : null);
+    r.video && /^https?:\/\//.test(r.video) ? h('div', { style: 'margin-top:8px' }, h('a', { href: r.video, target: '_blank', rel: 'noopener noreferrer', text: 'Видео техники' })) : null,
+    logWeek ? logFields(r, p, logWeek, c, scheme) : null);
 }
 
 function wuList(items) {
@@ -128,7 +177,11 @@ function viewToday(c, scheme, rows, warmups, now) {
     h('p', { class: 'muted small', text: `Заканчивайте подход, когда в запасе остаётся ${info.rir || '2–3'} повт. Сеты чередуйте: A1–A2, затем B1–B2, затем C1–C2. Боль — стоп и напишите тренеру.` }),
     warmups.some((w) => w.kind === 'warmup') ? h('div', {}, h('h3', { class: 'h2', style: 'margin:18px 0 4px', text: 'Разминка' }), wuList(warmups.filter((w) => w.kind === 'warmup'))) : null,
     h('h3', { class: 'h2', style: 'margin:22px 0 10px', text: 'Основная часть' }),
-    list.map((r) => exerciseCard(r, week, c, scheme)),
+    c.self_log ? h('p', { class: 'muted small', text: 'После каждого упражнения впишите вес, повторы и запас (сколько ещё повторов смогли бы сделать). Внизу нажмите «Сохранить».' }) : null,
+    list.map((r) => exerciseCard(r, week, c, scheme, c.self_log ? tp.wi.week : null)),
+    c.self_log && list.length ? h('div', { class: 'sticky-save', style: 'flex-direction:column;align-items:stretch;gap:6px' },
+      h('div', { class: 'flash' }),
+      h('button', { class: 'btn btn--primary', text: 'Сохранить тренировку', onclick: (e) => saveLogs(list, tp.wi.week, e.currentTarget) })) : null,
     warmups.some((w) => w.kind === 'cooldown') ? h('div', {}, h('h3', { class: 'h2', style: 'margin:22px 0 4px', text: 'Заминка' }), wuList(warmups.filter((w) => w.kind === 'cooldown'))) : null);
 }
 

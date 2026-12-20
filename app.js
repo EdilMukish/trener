@@ -1,12 +1,12 @@
 // Кабинет тренера.
 import {
-  WEEKS, WORKOUTS, PLACES, FLAGS, FMS_TESTS,
+  WEEKS, WORKOUTS, PLACES, FLAGS, FMS_TESTS, CLIENT_FORMATS, formatOf, placeOf, selfLogs,
   isoDate, fmtDay, toDate, addDays, weekInfo, mesoOf, wimOf, weekStart, mesoInfo, weekMeta,
   planFor, fmtPlan, fmtWeight, targetReps, weightHint, fmsResult, activeFlags, rowWarnings, parqStatus,
-  exerciseTrends, attendance, clientStatus, shortName, rowsFor, workoutsWithRows, daysBetween,
+  placeOk, exerciseTrends, attendance, clientStatus, shortName, rowsFor, workoutsWithRows, daysBetween,
 } from './logic.js';
 
-const APP_VERSION = 'v1'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v2'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 
 const PARQ = [
@@ -25,6 +25,7 @@ const S = {
   data: null,
   q: '',
   showArchived: false,
+  fmt: '',          // фильтр по формату на главной
   tab: {},          // вкладка по клиенту
   meso: {},         // открытый мезоцикл по клиенту
   logSel: {},       // выбор недели/тренировки в журнале
@@ -192,7 +193,7 @@ function viewHome() {
   const clients = S.data.clients.filter((c) => !!c.archived === S.showArchived);
   const status = new Map(clients.map((c) => [c.id, clientStatus(c, schemeOf(c), logsOf(c), t)]));
   const q = S.q.trim().toLowerCase();
-  const shown = clients.filter((c) => !q || `${c.name} ${c.goal || ''}`.toLowerCase().includes(q));
+  const shown = clients.filter((c) => (!S.fmt || formatOf(c).id === S.fmt) && (!q || `${c.name} ${c.goal || ''}`.toLowerCase().includes(q)));
 
   const alerts = [];
   if (!S.showArchived) {
@@ -219,6 +220,8 @@ function viewHome() {
         h('button', { class: 'btn btn--ghost btn--small', onclick: () => { S.showArchived = !S.showArchived; render(); }, text: S.showArchived ? 'Активные' : 'Архив' }),
         h('button', { class: 'btn btn--primary btn--small', onclick: newClientSheet, text: '+ Клиент' }))),
     h('input', { class: 'input', placeholder: 'Поиск по имени или цели', value: S.q, oninput: (e) => { S.q = e.target.value; rerenderList(); }, style: 'margin-bottom:10px', id: 'search' }),
+    h('div', { class: 'seg', style: 'margin-bottom:10px' }, [['', 'Все'], ...CLIENT_FORMATS.map((f) => [f.id, f.label])].map(([id, t]) =>
+      h('button', { class: S.fmt === id ? 'is-active' : '', text: `${t}${id ? ` · ${clients.filter((c) => formatOf(c).id === id).length}` : ''}`, onclick: () => { S.fmt = id; render(); } }))),
     h('div', { id: 'list' }, list),
   ];
 }
@@ -237,7 +240,7 @@ function openClient(c, alert) {
 }
 
 function clientCard(c, st) {
-  const meta = [];
+  const meta = [chip(formatOf(c).label, 'muted')];
   if (!c.start_date) meta.push(chip('Нет программы', 'muted'));
   else if (!st.started) meta.push(chip(`Старт ${fmtDay(c.start_date)}`, 'info'));
   else if (st.finished) meta.push(chip('12 недель пройдено', 'good'));
@@ -264,17 +267,18 @@ function sheet(title, body, actions) {
 }
 
 function newClientSheet() {
-  const d = { name: '', goal: '', scheme_id: S.data.schemes[0]?.id || '', start_date: isoDate(nextMonday()) };
+  const d = { name: '', goal: '', format: 'gym', scheme_id: S.data.schemes[0]?.id || '', start_date: isoDate(nextMonday()) };
   sheet('Новый клиент', h('div', { class: 'meso-box' },
     field('Имя и фамилия', input('', (v) => { d.name = v; }, { required: true, oninput: (e) => { d.name = e.target.value; } })),
     field('Цель', input('', (v) => { d.goal = v; }, { placeholder: 'Например: похудение, первые подтягивания' })),
+    field('Где тренируется', select(CLIENT_FORMATS.map((f) => [f.id, f.label]), d.format, (v) => { d.format = v; })),
     field('Схема на 12 недель', select([['', 'Без схемы'], ...S.data.schemes.map((s) => [s.id, s.name])], d.scheme_id, (v) => { d.scheme_id = v; })),
     field('Дата старта', input(d.start_date, (v) => { d.start_date = v; }, { type: 'date' }))),
   (wrap) => [
     h('button', { class: 'btn btn--ghost', onclick: () => wrap.remove(), text: 'Отмена' }),
     h('button', { class: 'btn btn--primary', text: 'Добавить', onclick: async () => {
       if (!d.name.trim()) return toast('Впиши имя', true);
-      const c = await save('clients', { name: d.name.trim(), goal: d.goal.trim() || null, scheme_id: d.scheme_id || null, start_date: d.start_date || null, weeks: [], meso: [] });
+      const c = await save('clients', { name: d.name.trim(), goal: d.goal.trim() || null, format: d.format, scheme_id: d.scheme_id || null, start_date: d.start_date || null, weeks: [], meso: [] });
       wrap.remove();
       S.tab[c.id] = 'profile';
       go(`#/c/${c.id}`);
@@ -304,6 +308,7 @@ function viewClient(c) {
         h('button', { class: 'btn btn--small', onclick: () => shareSheet(c), text: 'Ссылка клиенту' }),
         h('button', { class: 'btn btn--ghost btn--small', text: c.archived ? 'Вернуть из архива' : 'В архив', onclick: async () => { await save('clients', { id: c.id, archived: !c.archived }); render(); } }))),
     h('div', { class: 'client__meta' },
+      chip(formatOf(c).label + (selfLogs(c) ? ' · отмечает сам' : ''), 'muted'),
       st.started && !st.finished ? chip(`Неделя ${st.week} из ${WEEKS} · МЦ${st.meso}`) : null,
       !st.started && c.start_date ? chip(`Старт ${fmtDay(c.start_date)}`, 'info') : null,
       st.alerts.map((a) => chip(a.text, a.tone === 'info' ? 'info' : a.tone))));
@@ -397,7 +402,7 @@ function tabLog(c) {
       h('div', {},
         h('div', { class: 'lrow__name' }, `${r.block ? `${r.block} · ` : ''}${r.name}`, warns.length ? h('span', { class: 'warn', text: `  ${warns.join(' ')}` }) : null),
         h('div', { class: 'lrow__plan num', text: [`План: ${fmtPlan(p)}`, p.tempo && `темп ${p.tempo}`, p.rest && `отдых ${p.rest}`, p.unload && 'разгрузка'].filter(Boolean).join(' · ') }),
-        prev ? h('div', { class: 'lrow__prev num', text: `Прошлый раз ${fmtDay(prev.date)}: ${fmtWeight(prev.weight)} × ${prev.reps ?? '—'}, запас ${prev.rir ?? '—'}${Number(prev.pain) ? `, боль ${prev.pain}` : ''}` }) : null,
+        prev ? h('div', { class: 'lrow__prev num', text: `Прошлый раз ${fmtDay(prev.date)}${prev.by_client ? ' (отметил клиент)' : ''}: ${fmtWeight(prev.weight)} × ${prev.reps ?? '—'}, запас ${prev.rir ?? '—'}${Number(prev.pain) ? `, боль ${prev.pain}` : ''}${prev.comment ? ` · «${prev.comment}»` : ''}` }) : null,
         r.note ? h('div', { class: 'lrow__prev', text: r.note }) : null),
       h('div', { class: 'lrow__inputs' },
         num('weight', 'Вес, кг', { ph: p.weight ?? '' }), num('reps', 'Повторы', { ph: targetReps(p.reps) ?? '' }), num('rir', 'Запас'), num('pain', 'Боль 0–10')),
@@ -440,7 +445,6 @@ function tabLog(c) {
     list.length ? h('div', { class: 'sticky-save' }, h('button', { class: 'btn btn--primary', text: 'Сохранить тренировку', onclick: (e) => saveAll(e.currentTarget) })) : null);
 }
 
-function placeOf(c, meso, w) { return (c.places?.[meso] || c.places?.[String(meso)] || {})[w] || 'Зал'; }
 
 // Какая тренировка следующая: первая, которой ещё нет в записях этой недели.
 function guessWorkout(c, week, wos) {
@@ -495,7 +499,7 @@ function tabProgram(c) {
     h('p', { class: 'muted small', style: 'margin:0 0 10px', text: `${info.goal || 'Цель не задана'}` }),
     mesoBox,
     balance ? h('p', { class: 'small', style: 'margin:0 0 14px' }, balance) : null,
-    h('datalist', { id: 'exlist' }, S.data.exercises.map((e) => h('option', { value: e.name }))),
+    PLACES.map((pl) => h('datalist', { id: `exlist-${pl}` }, S.data.exercises.filter((e) => placeOk(e, pl)).map((e) => h('option', { value: e.name })))),
     workouts);
 }
 
@@ -566,7 +570,7 @@ function programRow(c, r, flags, place) {
     h('div', {},
       h('div', { class: 'prow__top' },
         h('input', { class: 'input', value: r.block ?? '', 'aria-label': 'Блок', onchange: (e) => upd({ block: e.target.value.toUpperCase() }) }),
-        h('input', { class: 'input ex-input', value: r.name, list: 'exlist', 'aria-label': 'Упражнение', onchange: async (e) => { const name = e.target.value.trim(); if (!name) return; await swapExercise(r, name); render(); } }),
+        h('input', { class: 'input ex-input', value: r.name, list: `exlist-${place}`, 'aria-label': 'Упражнение', onchange: async (e) => { const name = e.target.value.trim(); if (!name) return; await swapExercise(r, name); render(); } }),
         h('div', { class: 'prow__acts' },
           ex?.regression ? h('button', { class: 'icon', title: `Проще: ${ex.regression}`, 'aria-label': 'Заменить на регрессию', text: '↓', onclick: async () => { await swapExercise(r, ex.regression); render(); } }) : null,
           ex?.progression ? h('button', { class: 'icon', title: `Сложнее: ${ex.progression}`, 'aria-label': 'Заменить на прогрессию', text: '↑', onclick: async () => { await swapExercise(r, ex.progression); render(); } }) : null,
@@ -739,6 +743,12 @@ function tabProfile(c) {
       h('div', { class: 'grid2' },
         field('Уровень', select([['', '—'], ...LEVELS], c.level, (v) => up({ level: v || null }))),
         field('Цель', input(c.goal, (v) => up({ goal: v })))),
+      h('div', { class: 'grid2' },
+        field('Где тренируется', select(CLIENT_FORMATS.map((f) => [f.id, f.label]), formatOf(c).id, async (v) => { await up({ format: v }); render(); })),
+        field('Инвентарь дома', input(c.equipment, (v) => up({ equipment: v }), { placeholder: 'Гантели 2×8 кг, резинки, турник' }))),
+      h('p', { class: 'muted small', style: 'margin:0', text: selfLogs(c)
+        ? 'Дома и удалённо клиент сам отмечает результаты по своей ссылке. Новые тренировки по умолчанию идут как «Дом».'
+        : 'В зале результаты записываешь ты во вкладке «Тренировка».' }),
     ),
     h('div', { class: 'section' }, h('h2', { class: 'h2', text: 'Скрининг PAR-Q' }), chip(ps.text, ps.tone)),
     PARQ.map((q, i) => h('div', { class: 'q' }, h('span', { text: `${i + 1}. ${q}` }),
