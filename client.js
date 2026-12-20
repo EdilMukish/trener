@@ -78,12 +78,12 @@ function render() {
   else if (wi.finished) body = h('div', { class: 'empty', text: 'Вы прошли все 12 недель. Следующий план пришлёт тренер.' });
   else body = S.tab === 'today' ? viewToday(c, scheme, rows, warmups, now) : viewWeek(c, scheme, rows, now);
 
-  root.replaceChildren(
+  root.replaceChildren(...[
     h('div', { class: 'top' }, h('div', { class: 'mark' }, h('span', { class: 'mark__lanes', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), 'ТРЕНЕР'),
       wi.started && !wi.finished ? chip(`Неделя ${wi.week} из ${WEEKS}`) : null),
     h('h1', { class: 'cl__hello', text: `Привет, ${c.first_name}` }),
     c.start_date ? weekLane(c, scheme, wi) : null,
-    tabs, body);
+    tabs, body].filter(Boolean));
 }
 
 // Дорожка из 12 недель: пройденные, текущая и разгрузочные.

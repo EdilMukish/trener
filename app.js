@@ -7,7 +7,7 @@ import {
 } from './logic.js';
 import { demoApi } from './demo.js';
 
-const APP_VERSION = 'v7'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v8'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -207,10 +207,9 @@ function render() {
   if (!S.data) return;
   const app = $('#app');
   const [, view, id] = (location.hash || '#/').split('/');
-  app.replaceChildren();
-  if (view === 'c' && byId(S.data.clients, id)) app.append(...viewClient(byId(S.data.clients, id)));
-  else if (view === 'lib') app.append(...viewLibrary());
-  else app.append(...viewHome());
+  const parts = view === 'c' && byId(S.data.clients, id) ? viewClient(byId(S.data.clients, id)) : view === 'lib' ? viewLibrary() : viewHome();
+  // Пустые части (null) пропускаем, иначе браузер печатает их словом «null».
+  app.replaceChildren(...parts.flat(Infinity).filter((x) => x !== null && x !== undefined && x !== false));
   window.scrollTo({ top: Math.min(window.scrollY, 0) });
 }
 
