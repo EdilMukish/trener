@@ -280,6 +280,6 @@ input, textarea { caret-color: var(--blue); }
 .demo-bar { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; justify-content: center; padding: 9px 16px; padding-top: calc(var(--safe-top) + 9px); background: var(--info-soft); color: #173f9c; font-size: 14px; font-weight: 500; text-align: center; }
 .demo-bar a { color: #173f9c; font-weight: 700; }
 a.btn { text-decoration: none; }
-.cl__lane { margin: -4px 0 18px; }
+.cl__lane { margin: 10px 0 18px; }
 .cl__lane .lane { margin-top: 0; }
 .cl__lane .lane i { height: 8px; border-radius: 4px; }
