@@ -1,0 +1,310 @@
+// Расчёты из «Мастер-шаблона» тренировок. Общие для кабинета тренера, страницы клиента и тестов.
+
+export const WEEKS = 12;
+export const MESO_WEEKS = 4;
+export const WORKOUTS = ['T1', 'T2', 'T3', 'T4'];
+export const PLACES = ['Зал', 'Дом', 'Площадка'];
+export const FLAGS = ['Плечо', 'Поясница-экстензия', 'Поясница-флексия', 'Колено', 'Другое'];
+export const FORMAT = 'Чередующиеся сеты (A1–A2; B1–B2; C1–C2)';
+const DAY_NAMES = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+
+// ---------- Даты ----------
+export function toDate(s) {
+  if (!s) return null;
+  if (s instanceof Date) return new Date(s.getFullYear(), s.getMonth(), s.getDate());
+  const [y, m, d] = String(s).slice(0, 10).split('-').map(Number);
+  return y ? new Date(y, m - 1, d) : null;
+}
+export function isoDate(d) {
+  const x = toDate(d);
+  if (!x) return '';
+  const p = (n) => String(n).padStart(2, '0');
+  return `${x.getFullYear()}-${p(x.getMonth() + 1)}-${p(x.getDate())}`;
+}
+export function addDays(d, n) {
+  const x = toDate(d);
+  x.setDate(x.getDate() + n);
+  return x;
+}
+export function daysBetween(a, b) {
+  return Math.round((toDate(b) - toDate(a)) / 86400000);
+}
+export function fmtDay(d) {
+  const x = toDate(d);
+  if (!x) return '';
+  return `${String(x.getDate()).padStart(2, '0')}.${String(x.getMonth() + 1).padStart(2, '0')}`;
+}
+export function weekday(d) {
+  const x = toDate(d);
+  return ((x.getDay() + 6) % 7) + 1; // Пн=1 … Вс=7
+}
+export function dayName(n) { return DAY_NAMES[(n - 1 + 7) % 7]; }
+
+// «Пн / Ср / Пт» → [1, 3, 5]
+export function parseDays(str) {
+  const out = [];
+  for (const part of String(str || '').split(/[\/,;\s]+/)) {
+    const i = DAY_NAMES.findIndex((n) => n.toLowerCase() === part.trim().toLowerCase().slice(0, 2));
+    if (i >= 0 && !out.includes(i + 1)) out.push(i + 1);
+  }
+  return out.sort((a, b) => a - b);
+}
+
+// Неделя программы по дате старта: 0 — ещё не началась, 13 — закончилась.
+export function weekInfo(startDate, today = new Date()) {
+  const start = toDate(startDate);
+  if (!start) return { week: 0, meso: 0, wim: 0, started: false, finished: false };
+  const days = daysBetween(start, today);
+  if (days < 0) return { week: 0, meso: 0, wim: 0, started: false, finished: false };
+  const week = Math.floor(days / 7) + 1;
+  if (week > WEEKS) return { week: WEEKS + 1, meso: 3, wim: 4, started: true, finished: true };
+  return { week, meso: Math.ceil(week / MESO_WEEKS), wim: ((week - 1) % MESO_WEEKS) + 1, started: true, finished: false };
+}
+export function mesoOf(week) { return Math.min(3, Math.max(1, Math.ceil(week / MESO_WEEKS))); }
+export function wimOf(week) { return ((week - 1) % MESO_WEEKS) + 1; }
+export function weekStart(startDate, week) { return addDays(startDate, 7 * (week - 1)); }
+
+// ---------- Схема и недели ----------
+export function mesoInfo(client, scheme, m) {
+  const base = (scheme?.meso || [])[m - 1] || {};
+  const own = (client?.meso || [])[m - 1] || {};
+  const merged = { format: FORMAT, ...base };
+  for (const [k, v] of Object.entries(own)) if (v !== null && v !== undefined && v !== '') merged[k] = v;
+  return merged;
+}
+export function weekMeta(client, scheme, week) {
+  const w = (client?.weeks || [])[week - 1] || {};
+  const type = w.type || ((scheme?.unload_weeks || []).includes(week) ? 'Разгрузка' : 'Обычная');
+  return { type, comment: w.comment || '' };
+}
+export function isUnload(client, scheme, week) { return weekMeta(client, scheme, week).type === 'Разгрузка'; }
+
+// Сколько повторов надо сделать: «12» → 12, «10–12» → 12, «30 м» → null.
+export function targetReps(reps) {
+  const s = String(reps ?? '').trim();
+  if (!/^\d+(\s*[–-]\s*\d+)?(\s*на сторону)?$/.test(s)) return null;
+  const nums = s.match(/\d+/g).map(Number);
+  return Math.max(...nums);
+}
+
+export function roundHalf(x) { return Math.round(x * 2) / 2; }
+
+// План на неделю: вес на эту неделю мезоцикла и поправка на разгрузку.
+export function planFor(row, week, client, scheme) {
+  const loads = row.loads || [];
+  const raw = loads[wimOf(week) - 1];
+  const w = raw === null || raw === undefined || raw === '' ? null : Number(raw);
+  const unload = isUnload(client, scheme, week);
+  let sets = row.sets ?? null;
+  let weight = w;
+  if (unload) {
+    if (weight) weight = roundHalf(weight * Number(client?.unload_factor ?? 0.9));
+    if (sets) sets = Math.max(1, sets - Number(client?.unload_minus_sets ?? 1));
+  }
+  return { sets, reps: row.reps || '', weight, unload, tempo: row.tempo || '', rest: row.rest || '' };
+}
+
+export function fmtWeight(w) {
+  if (w === null || w === undefined || w === '') return '—';
+  return Number(w) === 0 ? 'свой вес' : `${String(w).replace('.', ',')} кг`;
+}
+export function fmtPlan(p) {
+  const parts = [];
+  if (p.sets) parts.push(`${p.sets} × ${p.reps || '—'}`);
+  else if (p.reps) parts.push(p.reps);
+  parts.push(fmtWeight(p.weight));
+  return parts.join(' · ');
+}
+
+// Подсказка по весу — как колонка «Подсказка» в «Дневнике».
+export function weightHint({ planWeight, factWeight, reps, target, rir, pain, unload }) {
+  const has = (v) => v !== null && v !== undefined && v !== '';
+  if (has(pain) && Number(pain) >= 4) return { tone: 'bad', text: '⚠ Боль: заменить или упростить упражнение' };
+  if (!has(reps)) return null;
+  if (!has(rir)) return { tone: 'muted', text: 'Укажите запас повторов' };
+  if (unload) return { tone: 'muted', text: 'Разгрузочная неделя: вес не повышаем' };
+  const plan = has(planWeight) ? Number(planWeight) : 0;
+  const fact = has(factWeight) ? Number(factWeight) : plan;
+  if (target !== null && target !== undefined && Number(reps) >= target && Number(rir) >= 2 && fact >= plan) {
+    return { tone: 'good', text: '↑ Можно повышать вес' };
+  }
+  if (Number(rir) === 0) return { tone: 'warn', text: '↓ Тяжело: оставить или снизить вес' };
+  if (fact < plan) return { tone: 'muted', text: '= Вес ниже плана: сначала выполните план' };
+  return { tone: 'muted', text: '= Оставить вес' };
+}
+
+// ---------- FMS и ограничения ----------
+export const FMS_TESTS = [
+  { n: 1, name: 'Deep Squat (глубокий присед)', sides: false },
+  { n: 2, name: 'Hurdle Step (перешагивание)', sides: true },
+  { n: 3, name: 'Inline Lunge (выпад на одной линии)', sides: true },
+  { n: 4, name: 'Shoulder Mobility (подвижность плеч)', sides: true, pain: 'импинджмент', flag: 'Плечо' },
+  { n: 5, name: 'Active Straight Leg Raise (подъём прямой ноги)', sides: true },
+  { n: 6, name: 'Trunk Stability Push-Up (отжимание)', sides: false, pain: 'экстензия', flag: 'Поясница-экстензия' },
+  { n: 7, name: 'Rotary Stability (ротационная стабильность)', sides: true, pain: 'флексия', flag: 'Поясница-флексия' },
+];
+
+export function fmsResult(fms = {}) {
+  const rows = FMS_TESTS.map((t) => {
+    const v = fms[t.n] || fms[String(t.n)] || {};
+    const l = v.l === '' || v.l === undefined || v.l === null ? null : Number(v.l);
+    const r = !t.sides || v.r === '' || v.r === undefined || v.r === null ? null : Number(v.r);
+    const pain = !!(t.pain && v.pain);
+    let score = null;
+    if (l !== null || r !== null) score = Math.min(...[l, r].filter((x) => x !== null));
+    if (pain && score !== null) score = 0;
+    if (pain && score === null) score = 0;
+    let asym = null;
+    if (t.sides && l !== null && r !== null && l !== r) asym = l < r ? 'левая' : 'правая';
+    let advice = '';
+    if (pain) advice = 'Боль → исключить паттерн; при сохранении боли — к врачу';
+    else if (asym) advice = 'Унилатеральные упражнения на слабую сторону';
+    else if (score !== null && score <= 1) advice = 'Регрессии и корректирующие упражнения';
+    return { ...t, l, r, pain, score, asym, advice };
+  });
+  const filled = rows.filter((x) => x.score !== null);
+  const total = filled.length ? filled.reduce((s, x) => s + x.score, 0) : null;
+  const flags = rows.filter((x) => x.pain && x.flag).map((x) => x.flag);
+  return { rows, total, complete: filled.length === FMS_TESTS.length, risk: total !== null && total <= 14, flags };
+}
+
+export function activeFlags(client) {
+  const set = new Set(fmsResult(client?.fms).flags);
+  for (const f of client?.manual_flags || []) set.add(f);
+  return [...set];
+}
+
+export function placeOk(ex, place) {
+  if (!ex || !place) return true;
+  if (place === 'Дом') return !!ex.home;
+  if (place === 'Площадка') return !!ex.outdoor;
+  return !!ex.gym;
+}
+
+// Предупреждения по строке программы: конфликт с ограничением и с местом тренировки.
+export function rowWarnings(ex, flags, place) {
+  const out = [];
+  if (ex?.flag && flags.includes(ex.flag)) out.push(`⚠ ${ex.flag}`);
+  if (ex && place && !placeOk(ex, place)) out.push(`⚠ не для: ${place}`);
+  return out;
+}
+
+export function parqStatus(parq = []) {
+  const answers = Array.from({ length: 7 }, (_, i) => parq[i] ?? null);
+  if (answers.some((a) => a === 'Да')) return { tone: 'bad', text: 'Есть «Да» — нужен допуск врача' };
+  if (answers.every((a) => a === 'Нет')) return { tone: 'good', text: 'Можно тренироваться' };
+  return { tone: 'muted', text: 'Заполните все 7 ответов' };
+}
+
+// ---------- Прогресс и регресс ----------
+// Сила подхода: оценка разового максимума по Эпли с учётом запаса (RIR). Без веса — повторы + запас.
+export function setScore(log) {
+  const w = Number(log.weight) || 0;
+  const reps = Number(log.reps) || 0;
+  const rir = Number(log.rir) || 0;
+  if (!reps) return null;
+  if (w <= 0) return reps + rir;
+  return w * (1 + (reps + rir) / 30);
+}
+
+// По каждому упражнению: точки по неделям, тренд и регресс.
+export function exerciseTrends(logs) {
+  const by = new Map();
+  for (const l of logs) {
+    const s = setScore(l);
+    if (s === null) continue;
+    const key = l.name;
+    if (!by.has(key)) by.set(key, new Map());
+    const m = by.get(key);
+    const prev = m.get(l.week);
+    if (!prev || s > prev.score) m.set(l.week, { week: l.week, score: s, weight: Number(l.weight) || 0, reps: Number(l.reps) || 0, rir: l.rir, date: l.date });
+  }
+  const out = [];
+  for (const [name, m] of by) {
+    const pts = [...m.values()].sort((a, b) => a.week - b.week);
+    let trend = null;
+    let regress = false;
+    let why = '';
+    if (pts.length >= 2) {
+      const a = pts[pts.length - 2].score;
+      const b = pts[pts.length - 1].score;
+      const d = (b - a) / a;
+      trend = d > 0.015 ? 'up' : d < -0.015 ? 'down' : 'flat';
+    }
+    if (pts.length >= 3) {
+      const [x, y, z] = pts.slice(-3).map((p) => p.score);
+      if (z < y && y < x) { regress = true; why = 'результат падает две недели подряд'; }
+    }
+    if (!regress && pts.length >= 2) {
+      const [p, q] = pts.slice(-2);
+      if (p.weight === q.weight && q.reps <= p.reps && p.rir !== null && q.rir !== null && Number(p.rir) - Number(q.rir) >= 2) {
+        regress = true; why = 'запас повторов упал при том же весе';
+      }
+    }
+    const first = pts[0].score;
+    const last = pts[pts.length - 1].score;
+    out.push({ name, pts, trend, regress, why, change: first ? (last - first) / first : 0 });
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+}
+
+// Посещаемость: план из схемы, факт — сколько разных тренировок отмечено за неделю.
+export function attendance(client, scheme, logs, upToWeek = WEEKS) {
+  const out = [];
+  for (let w = 1; w <= Math.min(WEEKS, upToWeek); w++) {
+    const plan = Number(mesoInfo(client, scheme, mesoOf(w)).per_week) || 0;
+    const fact = new Set(logs.filter((l) => l.week === w).map((l) => l.workout)).size;
+    out.push({ week: w, plan, fact });
+  }
+  return out;
+}
+
+// Сводка по клиенту для главной: где он, когда был, что требует внимания.
+export function clientStatus(client, scheme, logs, today = new Date()) {
+  const wi = weekInfo(client.start_date, today);
+  const mine = logs.filter((l) => l.client_id === client.id);
+  const lastDate = mine.reduce((m, l) => (!m || l.date > m ? l.date : m), null);
+  const daysSince = lastDate ? daysBetween(lastDate, today) : null;
+  const recentPain = mine.filter((l) => Number(l.pain) >= 4 && daysBetween(l.date, today) <= 14);
+  const trends = exerciseTrends(mine);
+  const regress = trends.filter((t) => t.regress);
+  const up = trends.filter((t) => t.trend === 'up').length;
+  const down = trends.filter((t) => t.trend === 'down').length;
+  const alerts = [];
+  if (!client.start_date) alerts.push({ tone: 'muted', text: 'Нет даты старта программы' });
+  if (wi.started && !wi.finished && (daysSince === null ? daysBetween(client.start_date, today) >= 5 : daysSince >= 5)) {
+    alerts.push({ tone: 'warn', text: daysSince === null ? 'Ещё ни одной тренировки' : `Не тренировался ${daysSince} дн.` });
+  }
+  if (recentPain.length) alerts.push({ tone: 'bad', text: `Боль 4+ (${recentPain.length}) за 2 недели` });
+  if (regress.length) alerts.push({ tone: 'bad', text: `Регресс: ${regress.map((r) => shortName(r.name)).join(', ')}` });
+  if (wi.started && !wi.finished && wi.wim === 4 && wi.meso < 3) alerts.push({ tone: 'info', text: `Пора готовить мезоцикл ${wi.meso + 1}` });
+  if (wi.finished) alerts.push({ tone: 'info', text: 'Программа на 12 недель закончилась' });
+  return { ...wi, lastDate, daysSince, up, down, trend: up > down ? 'up' : down > up ? 'down' : (up || down ? 'flat' : null), alerts, regress, pain: recentPain };
+}
+
+export function shortName(name) {
+  return String(name || '').replace(/\s*\(.*?\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+// ---------- Для клиента: неделя и сегодня ----------
+export function workoutsWithRows(rows, meso) {
+  return WORKOUTS.filter((w) => rows.some((r) => r.meso === meso && r.workout === w));
+}
+
+// Расписание недели: дни из схемы по очереди получают тренировки T1, T2, …
+export function weekSchedule(client, scheme, rows, week) {
+  const meso = mesoOf(week);
+  const info = mesoInfo(client, scheme, meso);
+  const days = parseDays(info.days);
+  const wos = workoutsWithRows(rows, meso);
+  if (!days.length || !wos.length) return [];
+  const ws = weekStart(client.start_date, week);
+  const w0 = weekday(ws);
+  return days
+    .map((d, i) => ({ day: d, date: addDays(ws, (d - w0 + 7) % 7), workout: wos[i % wos.length] }))
+    .sort((a, b) => a.date - b.date);
+}
+
+export function rowsFor(rows, meso, workout) {
+  return rows.filter((r) => r.meso === meso && r.workout === workout).sort((a, b) => (a.ord - b.ord) || String(a.block).localeCompare(String(b.block)));
+}

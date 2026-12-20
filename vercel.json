@@ -1,0 +1,17 @@
+{
+  "functions": {
+    "api/data.js": { "includeFiles": "seed/**" }
+  },
+  "rewrites": [
+    { "source": "/c/:k", "destination": "/client.html" }
+  ],
+  "headers": [
+    { "source": "/(.*)", "headers": [
+      { "key": "X-Content-Type-Options", "value": "nosniff" },
+      { "key": "Referrer-Policy", "value": "no-referrer" }
+    ] },
+    { "source": "/(|index.html|client.html|app.js|client.js|logic.js|style.css|manifest.webmanifest)", "headers": [
+      { "key": "Cache-Control", "value": "no-cache" }
+    ] }
+  ]
+}

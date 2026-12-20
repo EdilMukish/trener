@@ -1,0 +1,100 @@
+// POST /api/data — всё, что делает тренер. Вход по паролю (заголовок x-app-password).
+import { send, fail, checkPassword, readBody, sb, ensureSeed, token, HttpError } from './_lib.js';
+
+// Какие поля можно менять в каждой таблице.
+const TABLES = {
+  clients: ['name', 'sex', 'age', 'height', 'weight', 'level', 'goal', 'contact', 'notes', 'archived', 'parq', 'consent_date', 'fms', 'manual_flags', 'scheme_id', 'start_date', 'meso', 'weeks', 'places', 'unload_factor', 'unload_minus_sets'],
+  plan_rows: ['client_id', 'meso', 'workout', 'block', 'ord', 'exercise_id', 'name', 'sets', 'reps', 'tempo', 'rest', 'loads', 'note'],
+  logs: ['client_id', 'plan_row_id', 'name', 'week', 'workout', 'date', 'weight', 'reps', 'rir', 'pain', 'comment'],
+  measurements: ['client_id', 'date', 'weight', 'waist', 'hips', 'chest'],
+  exercises: ['name', 'pattern', 'equipment', 'home', 'outdoor', 'gym', 'regression', 'progression', 'flag', 'video', 'notes', 'ord'],
+  schemes: ['name', 'fits', 'nutrition', 'unload_text', 'unload_weeks', 'meso', 'ord'],
+  warmups: ['kind', 'phase', 'name', 'dose', 'note', 'ord'],
+};
+
+const UUID = /^[0-9a-f-]{36}$/i;
+
+function pick(table, row) {
+  const cols = TABLES[table];
+  if (!cols) throw new HttpError(400, 'Неизвестная таблица');
+  const out = {};
+  for (const c of cols) if (c in row) out[c] = row[c] === '' ? null : row[c];
+  return out;
+}
+function idOf(id) {
+  if (!UUID.test(String(id || ''))) throw new HttpError(400, 'Неверный id');
+  return id;
+}
+
+export default async function handler(req, res) {
+  try {
+    if (req.method !== 'POST') return send(res, 405, { error: 'Только POST' });
+    checkPassword(req);
+    const body = await readBody(req);
+    const { op } = body;
+
+    if (op === 'load') {
+      await ensureSeed();
+      const [clients, schemes, exercises, warmups, plan_rows, logs, measurements] = await Promise.all([
+        sb('clients?select=*&order=name.asc'),
+        sb('schemes?select=*&order=ord.asc'),
+        sb('exercises?select=*&order=ord.asc,name.asc'),
+        sb('warmups?select=*&order=ord.asc'),
+        sb('plan_rows?select=*&order=ord.asc'),
+        sb('logs?select=*&order=date.desc&limit=10000'),
+        sb('measurements?select=*&order=date.asc'),
+      ]);
+      return send(res, 200, { clients, schemes, exercises, warmups, plan_rows, logs, measurements });
+    }
+
+    if (op === 'save') {
+      const { table, row } = body;
+      const data = pick(table, row || {});
+      if (row?.id) {
+        const out = await sb(`${table}?id=eq.${idOf(row.id)}`, { method: 'PATCH', body: JSON.stringify(data) });
+        if (!out?.length) throw new HttpError(404, 'Запись не найдена');
+        return send(res, 200, { row: out[0] });
+      }
+      const out = await sb(table, { method: 'POST', body: JSON.stringify(data) });
+      return send(res, 200, { row: out[0] });
+    }
+
+    if (op === 'saveMany') {
+      const { table, rows } = body;
+      if (!Array.isArray(rows) || !rows.length) return send(res, 200, { rows: [] });
+      const out = [];
+      for (const r of rows) {
+        const data = pick(table, r);
+        if (r.id) out.push(...await sb(`${table}?id=eq.${idOf(r.id)}`, { method: 'PATCH', body: JSON.stringify(data) }));
+        else out.push(...await sb(table, { method: 'POST', body: JSON.stringify(data) }));
+      }
+      return send(res, 200, { rows: out });
+    }
+
+    // Запись результата: одна строка на упражнение и день, повторная запись обновляет её.
+    if (op === 'log') {
+      const data = pick('logs', body.row || {});
+      if (!data.client_id || !data.week || !data.name) throw new HttpError(400, 'Не хватает данных записи');
+      const q = data.plan_row_id ? 'logs?on_conflict=plan_row_id,date' : 'logs';
+      const out = await sb(q, { method: 'POST', body: JSON.stringify(data), headers: { Prefer: 'return=representation,resolution=merge-duplicates' } });
+      return send(res, 200, { row: out[0] });
+    }
+
+    if (op === 'delete') {
+      const { table, id } = body;
+      if (!TABLES[table]) throw new HttpError(400, 'Неизвестная таблица');
+      await sb(`${table}?id=eq.${idOf(id)}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } });
+      return send(res, 200, { ok: true });
+    }
+
+    // Ссылка для клиента: создать или выпустить новую (старая перестанет работать).
+    if (op === 'share') {
+      const out = await sb(`clients?id=eq.${idOf(body.client_id)}`, { method: 'PATCH', body: JSON.stringify({ share_token: token() }) });
+      return send(res, 200, { row: out[0] });
+    }
+
+    return send(res, 400, { error: 'Неизвестная операция' });
+  } catch (e) {
+    fail(res, e);
+  }
+}

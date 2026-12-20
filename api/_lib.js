@@ -1,0 +1,109 @@
+// Общие помощники для серверных функций (файлы с "_" Vercel не делает адресами).
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+export const VERSION = 'v1'; // менять вместе с APP_VERSION в app.js
+
+export function send(res, status, data) {
+  res.statusCode = status;
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  res.end(JSON.stringify(data));
+}
+
+function env(name) {
+  return (process.env[name] || process.env[name.toLowerCase()] || '').trim();
+}
+function need(name) {
+  const v = env(name);
+  if (!v) throw new HttpError(500, `В Vercel не задан ${name}. Добавь его в Environment Variables и сделай Redeploy.`);
+  return v;
+}
+
+export class HttpError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+
+// Вход тренера: пароль APP_PASSWORD из настроек Vercel.
+export function checkPassword(req) {
+  const expected = Buffer.from(need('APP_PASSWORD'));
+  const got = Buffer.from(String(req.headers['x-app-password'] || '').trim());
+  if (got.length !== expected.length || !timingSafeEqual(got, expected)) throw new HttpError(401, 'Неверный пароль');
+}
+
+export async function readBody(req) {
+  if (req.body && typeof req.body === 'object') return req.body;
+  let raw = '';
+  for await (const chunk of req) raw += chunk;
+  try { return raw ? JSON.parse(raw) : {}; } catch { throw new HttpError(400, 'Неверный запрос'); }
+}
+
+export function token() {
+  return randomBytes(18).toString('base64url');
+}
+
+// ---------- Supabase REST без SDK ----------
+function sbUrl() {
+  const raw = need('SUPABASE_URL');
+  try {
+    return new URL(raw.startsWith('http') ? raw : `https://${raw}`).origin;
+  } catch {
+    throw new HttpError(500, 'SUPABASE_URL должен выглядеть так: https://xxxx.supabase.co');
+  }
+}
+
+export async function sb(path, init = {}) {
+  const key = need('SUPABASE_SECRET_KEY');
+  const headers = { apikey: key, 'Content-Type': 'application/json', Prefer: 'return=representation', ...init.headers };
+  if (key.startsWith('eyJ')) headers.Authorization = `Bearer ${key}`; // старые ключи service_role
+  const url = `${sbUrl()}/rest/v1/${path}`;
+  const r = await fetch(url, { ...init, headers });
+  const text = await r.text();
+  if (!r.ok) {
+    const u = new URL(url);
+    let msg = text;
+    try { const j = JSON.parse(text); msg = j.message || text; if (j.code === '42P01' || j.code === 'PGRST205') msg = 'В Supabase нет таблиц. Выполни schema.sql в SQL Editor.'; } catch { /* текст как есть */ }
+    throw new HttpError(502, `Supabase ${r.status} (${u.pathname}): ${msg}`);
+  }
+  return text ? JSON.parse(text) : null;
+}
+
+// ---------- Первичное заполнение из «Мастер-шаблона» ----------
+function seedFile(name) {
+  return JSON.parse(readFileSync(join(process.cwd(), 'seed', name), 'utf8'));
+}
+
+export async function ensureSeed() {
+  const [ex, sc, wu] = await Promise.all([
+    sb('exercises?select=id&limit=1'),
+    sb('schemes?select=id&limit=1'),
+    sb('warmups?select=id&limit=1'),
+  ]);
+  const jobs = [];
+  if (!ex.length) {
+    const rows = seedFile('library.json').map(([name, pattern, equipment, home, outdoor, gym, regression, progression, flag], i) => ({
+      name, pattern, equipment, home: !!home, outdoor: !!outdoor, gym: !!gym,
+      regression: regression || null, progression: progression || null, flag: flag || null, ord: i,
+    }));
+    jobs.push(sb('exercises', { method: 'POST', body: JSON.stringify(rows), headers: { Prefer: 'return=minimal' } }));
+  }
+  if (!sc.length) {
+    const rows = seedFile('schemes.json').map(([name, fits, nutrition, unload_text, unload_weeks, meso], i) => ({
+      name, fits, nutrition, unload_text, unload_weeks, ord: i,
+      meso: meso.map(([goal, per_week, days, steps, rir, reps_rest]) => ({ goal, per_week, days, steps, rir, reps_rest })),
+    }));
+    jobs.push(sb('schemes', { method: 'POST', body: JSON.stringify(rows), headers: { Prefer: 'return=minimal' } }));
+  }
+  if (!wu.length) {
+    const rows = seedFile('warmups.json').map(([kind, phase, name, dose, note], i) => ({ kind, phase, name, dose, note, ord: i }));
+    jobs.push(sb('warmups', { method: 'POST', body: JSON.stringify(rows), headers: { Prefer: 'return=minimal' } }));
+  }
+  await Promise.all(jobs);
+  return jobs.length > 0;
+}
+
+export function fail(res, e) {
+  const status = e instanceof HttpError ? e.status : 500;
+  send(res, status, { error: e.message || 'Ошибка сервера' });
+}

@@ -1,0 +1,6 @@
+{
+  "name": "trener",
+  "private": true,
+  "type": "module",
+  "description": "Тренер — кабинет фитнес-тренера (Vercel + Supabase)"
+}
