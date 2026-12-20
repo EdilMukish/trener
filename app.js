@@ -7,7 +7,7 @@ import {
 } from './logic.js';
 import { demoApi } from './demo.js';
 
-const APP_VERSION = 'v4'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v5'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -285,7 +285,8 @@ function clientCard(c, st) {
   if (st.pain.length) meta.push(chip('Боль', 'bad'));
   return h('button', { class: 'card card--link', onclick: () => go(`#/c/${c.id}`) },
     h('div', { class: 'client__name', text: c.name }),
-    h('div', { class: 'client__goal', text: [c.goal, schemeOf(c)?.name].filter(Boolean).join(' · ') || 'Цель не указана' }),
+    h('div', { class: 'client__goal', text: c.goal || 'Цель не указана' }),
+    schemeOf(c) ? h('div', { class: 'client__scheme', text: `Схема: ${schemeOf(c).name}` }) : null,
     h('div', { class: 'client__meta' }, meta),
     c.start_date ? lane(c, st) : null);
 }
@@ -461,7 +462,7 @@ function tabLog(c) {
         const i = S.data.logs.findIndex((l) => l.id === out.id);
         if (i >= 0) S.data.logs[i] = out; else S.data.logs.unshift(out);
       }
-      toast(`Записано: ${todo.length}`);
+      toast(`Тренировка сохранена: ${todo.length} упр.`);
       render();
     } catch (e) {
       toast(e.message, true);
