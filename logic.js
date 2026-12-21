@@ -206,7 +206,7 @@ export function parqStatus(parq = []) {
   const answers = Array.from({ length: 7 }, (_, i) => parq[i] ?? null);
   if (answers.some((a) => a === 'Да')) return { tone: 'bad', text: 'Есть ответ «Да»: нужен допуск врача' };
   if (answers.every((a) => a === 'Нет')) return { tone: 'good', text: 'Можно тренироваться' };
-  return { tone: 'muted', text: 'Заполните все 7 ответов' };
+  return { tone: 'muted', text: 'Отметь все 7 ответов' };
 }
 
 // ---------- Прогресс и регресс ----------
