@@ -8,7 +8,7 @@ import {
 import { demoApi } from './demo.js';
 import { nameEn, nameRu, youtubeSearch } from './names-en.js';
 
-const APP_VERSION = 'v27'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v28'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -617,10 +617,14 @@ function sheet(title, body, actions) {
   const openerKey = focusKey($('#app'));
   const box = h('div', { class: 'sheet__box' }, h('div', { class: 'sheet__grab', 'aria-hidden': 'true' }, h('i')), h('h2', { class: 'h2', text: title }), body, h('div', { class: 'row' }, h('span', { class: 'spacer' }), actions(wrap)));
   const nativeRemove = wrap.remove.bind(wrap);
-  let closing = false, stop = null, gone = false;
-  const finish = () => {
-    if (gone) return; gone = true; nativeRemove(); unlockPage();
+  let closing = false, stop = null, gone = false, returned = false;
+  // Фокус возвращаем сразу при закрытии, не дожидаясь конца анимации.
+  const giveBack = () => {
+    if (returned) return; returned = true;
     if (opener?.isConnected) opener.focus({ preventScroll: true }); else restoreFocus($('#app'), openerKey);
+  };
+  const finish = () => {
+    if (gone) return; gone = true; nativeRemove(); unlockPage(); giveBack();
   };
 
   // Закрытие симметрично открытию: уезжает туда же, откуда выехала.
@@ -630,6 +634,7 @@ function sheet(title, body, actions) {
     if (!wrap.isConnected) return finish();
     box.style.transition = ''; box.style.transform = ''; wrap.style.removeProperty('--scrim');
     wrap.classList.add('is-closing');
+    box.inert = true; giveBack();
     setTimeout(finish, 200);
   };
   wrap.addEventListener('click', (e) => { if (e.target === wrap) wrap.remove(); });
@@ -653,7 +658,7 @@ function sheet(title, body, actions) {
     const v = t2 > t1 ? (p2 - p1) / (t2 - t1) * 1000 : 0;           // px/с
     const H = box.offsetHeight;
     if (dy + project(v) > H * 0.4 || (v > 900 && dy > 24)) {          // решаем по проекции, не по точке отпускания
-      closing = true; wrap.style.pointerEvents = 'none';
+      closing = true; wrap.style.pointerEvents = 'none'; box.inert = true; giveBack();
       if (reduced()) { settle(); wrap.classList.add('is-closing'); setTimeout(finish, 150); return; }
       stop = spring(dy, H, Math.max(v, 0), { response: 0.3, damping: 1 }, paint, finish);
     } else if (reduced()) settle();
@@ -1634,7 +1639,7 @@ function tabProfile(c) {
       t.sides ? h('input', { class: 'input num', inputmode: 'numeric', value: t.r ?? '', 'aria-label': `${t.name}: правая`, onchange: (e) => setFms(t.n, { r: e.target.value === '' ? null : Number(e.target.value) }) }) : h('span', { class: 'muted', text: '—' }),
       h('b', { class: 'num', style: 'text-align:center', text: t.score ?? '—' }),
       t.pain !== undefined && FMS_TESTS.find((x) => x.n === t.n).pain
-        ? h('input', { type: 'checkbox', checked: t.pain, 'aria-label': `Боль: ${FMS_TESTS.find((x) => x.n === t.n).pain}`, style: 'accent-color:#c2410c;width:22px;height:22px;justify-self:center', onchange: (e) => setFms(t.n, { pain: e.target.checked }) })
+        ? h('label', { class: 'hit44' }, h('input', { type: 'checkbox', checked: t.pain, 'aria-label': `Боль: ${FMS_TESTS.find((x) => x.n === t.n).pain}`, style: 'accent-color:#c2410c;width:22px;height:22px;margin:0', onchange: (e) => setFms(t.n, { pain: e.target.checked }) }))
         : h('span'),
       t.advice || t.asym ? h('div', { class: 'fms__adv', text: [t.asym ? `Слабее ${t.asym}` : '', t.advice].filter(Boolean).join(' · ') }) : null)),
     h('p', { class: 'muted small', text: 'Ориентир для тренера, не диагноз. Боль в тесте обнуляет балл и включает ограничение.' }),
