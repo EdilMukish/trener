@@ -8,7 +8,7 @@ import {
 import { demoApi } from './demo.js';
 import { NAMES_EN } from './names-en.js';
 
-const APP_VERSION = 'v15'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v16'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -1167,22 +1167,31 @@ function nameEn(name) {
   return inParens.at(-1) || NAMES_EN[n] || '';
 }
 
+// Русское название без английской части в скобках: для поиска видео по-русски.
+function nameRu(name) {
+  return String(name || '').replace(/\s*\(([^()]*)\)/g, (m, t) => (/[A-Za-z]/.test(t) && !/[А-Яа-яЁё]/.test(t) ? '' : m)).replace(/\s+/g, ' ').trim();
+}
+
 function exerciseSheet(e) {
   const d = { ...e };
   const patterns = [...new Set(S.data.exercises.map((x) => x.pattern).filter(Boolean))];
   const enText = h('span', { class: 'en-name__text' });
   const enCopy = h('button', { class: 'icon', 'aria-label': 'Скопировать английское название', title: 'Скопировать', onclick: () => copyText(nameEn(d.name), 'Английское название скопировано') }, icon('copy'));
-  const enYt = h('a', { class: 'btn btn--small en-name__yt', target: '_blank', rel: 'noopener', text: 'YouTube', 'aria-label': 'Найти на YouTube' });
+  const ytLink = (text, label) => h('a', { class: 'btn btn--small en-name__yt', target: '_blank', rel: 'noopener', text, 'aria-label': label });
+  const ytUrl = (q) => `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`;
+  const enYt = ytLink('YouTube EN', 'Найти на YouTube по-английски');
+  const ruYt = ytLink('YouTube RU', 'Найти на YouTube по-русски');
   const showEn = () => {
     const en = nameEn(d.name);
-    enYt.href = `https://www.youtube.com/results?search_query=${encodeURIComponent(en)}`;
-    enYt.hidden = !en;
+    const ru = nameRu(d.name);
+    enYt.href = ytUrl(en); enYt.hidden = !en;
+    ruYt.href = ytUrl(ru); ruYt.hidden = !ru;
     enText.textContent = en || 'Нет. Допиши его в скобках к названию, например (Air Squat)';
     enText.classList.toggle('is-empty', !en);
     enCopy.hidden = !en;
   };
   showEn();
-  const enField = h('div', { class: 'field' }, h('span', { text: 'Название на английском, для поиска видео' }), h('div', { class: 'en-name' }, enText, enCopy, enYt));
+  const enField = h('div', { class: 'field' }, h('span', { text: 'Название на английском, для поиска видео' }), h('div', { class: 'en-name' }, enText, enCopy), h('div', { class: 'yt-row' }, enYt, ruYt));
   sheet(e.id ? 'Упражнение' : 'Новое упражнение', h('div', { class: 'meso-box' },
     field('Название', input(d.name, (v) => { d.name = v; showEn(); })),
     h('div', { class: 'grid2' },
