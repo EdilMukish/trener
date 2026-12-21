@@ -8,7 +8,7 @@ import {
 import { demoApi } from './demo.js';
 import { nameEn, nameRu, youtubeSearch } from './names-en.js';
 
-const APP_VERSION = 'v35'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v36'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -464,6 +464,9 @@ function logout(msg) {
   localStorage.removeItem(PW_KEY);
   S.pw = '';
   S.data = null;
+  // Выход стирает пароль из поля и снова его прячет.
+  $('#pw').value = ''; $('#pw').type = 'password';
+  $('#pwShow').setAttribute('aria-pressed', 'false'); $('#pwShow').setAttribute('aria-label', 'Показать пароль');
   showLock(msg);
 }
 function showLock(msg) {
@@ -473,6 +476,13 @@ function showLock(msg) {
   $('#lockError').textContent = msg || '';
   fetch('/api/version', { cache: 'no-store' }).then((r) => r.json()).then((v) => { $('#ver').textContent = `Версия ${v.version}`; }).catch(() => {});
 }
+
+$('#pwShow').addEventListener('click', (e) => {
+  const b = e.currentTarget, on = b.getAttribute('aria-pressed') !== 'true';
+  $('#pw').type = on ? 'text' : 'password';
+  b.setAttribute('aria-pressed', String(on));
+  b.setAttribute('aria-label', on ? 'Скрыть пароль' : 'Показать пароль');
+});
 
 $('#lockForm').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -1883,7 +1893,7 @@ function tabProfile(c) {
       t.sides ? h('input', { class: 'input num', inputmode: 'numeric', value: t.r ?? '', 'aria-label': `${t.name}: правая`, onchange: (e) => setFms(t.n, { r: e.target.value === '' ? null : Number(e.target.value) }) }) : h('span', { class: 'muted', text: '—' }),
       h('b', { class: 'num', style: 'text-align:center', text: t.score ?? '—' }),
       t.pain !== undefined && FMS_TESTS.find((x) => x.n === t.n).pain
-        ? h('label', { class: 'hit44' }, h('input', { type: 'checkbox', checked: t.pain, 'aria-label': `Боль: ${FMS_TESTS.find((x) => x.n === t.n).pain}`, style: 'accent-color:#c2410c;width:22px;height:22px;margin:0', onchange: (e) => setFms(t.n, { pain: e.target.checked }) }))
+        ? h('label', { class: 'hit44' }, h('input', { type: 'checkbox', checked: t.pain, 'aria-label': `Боль: ${FMS_TESTS.find((x) => x.n === t.n).pain}`, style: 'accent-color:var(--bad);width:22px;height:22px;margin:0', onchange: (e) => setFms(t.n, { pain: e.target.checked }) }))
         : h('span'),
       t.advice || t.asym ? h('div', { class: 'fms__adv', text: [t.asym ? `Слабее ${t.asym}` : '', t.advice].filter(Boolean).join(' · ') }) : null)),
     h('p', { class: 'muted small', text: 'Ориентир для тренера, не диагноз. Боль в тесте обнуляет балл и включает ограничение.' }),

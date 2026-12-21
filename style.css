@@ -1,5 +1,6 @@
 /* Тренер — светлая спортивная система: беговая дорожка, чистая сетка, один акцентный синий.
    Свет — потому что тренер смотрит в телефон в ярком зале, а клиент — дома днём. */
+html { scroll-padding-top: 80px; scroll-padding-bottom: 96px; }
 :root {
   /* Ширины: телефон / планшет / десктоп. Перестройка только на 768: уже — телефонная раскладка. */
   --vp-narrow: 375px; --vp-medium: 768px; --vp-wide: 1280px;
@@ -13,9 +14,9 @@
   --blue: #1f57d6;
   --blue-ink: #ffffff;
   --blue-soft: #e6edfc;
-  --good: #17804a;
+  --good: #147241;
   --good-soft: #e3f3e9;
-  --bad: #c2410c;
+  --bad: #b23a0b;
   --bad-soft: #fdebe3;
   --warn: #8a5a00;
   --warn-soft: #fbf1d9;
@@ -111,6 +112,14 @@ input.input[type="date"]::-webkit-date-and-time-value { text-align: left; margin
 .field > span, .field > label { font-size: 14px; color: var(--muted); font-weight: 500; }
 /* Дата: поле и иконка календаря справа; календарь открывается у иконки. */
 .datebox { position: relative; }
+/* Пароль: кнопка «показать» внутри поля — функциональная иконка, не украшение. */
+.pwbox { position: relative; display: block; }
+.pwbox .input { padding-right: 48px; }
+.pwbox__btn { position: absolute; top: 50%; right: 2px; transform: translateY(-50%); width: 44px; height: 44px; display: grid; place-items: center; border-radius: var(--radius-s); color: var(--muted); }
+.pwbox__btn:hover { color: var(--ink); }
+.pwbox__btn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.pwbox__btn .is-off, .pwbox__btn[aria-pressed='true'] .is-on { display: none; }
+.pwbox__btn[aria-pressed='true'] .is-off { display: block; }
 .datebox .input { padding-right: 48px; }
 .datebox__btn { position: absolute; top: 50%; right: 2px; transform: translateY(-50%); width: 44px; height: 44px; display: grid; place-items: center; border-radius: var(--radius-s); color: var(--muted); }
 .datebox__btn:hover, .datebox__btn[aria-expanded='true'] { color: var(--ink); }
