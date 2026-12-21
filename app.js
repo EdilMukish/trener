@@ -3,12 +3,12 @@ import {
   WEEKS, MESO_WEEKS, WORKOUTS, PLACES, FLAGS, FMS_TESTS, CLIENT_FORMATS, formatOf, placeOf, selfLogs,
   isoDate, fmtDay, toDate, addDays, weekInfo, mesoOf, wimOf, weekStart, mesoInfo, weekMeta,
   planFor, fmtPlan, fmtWeight, targetReps, weightHint, fmsResult, activeFlags, rowWarnings, parqStatus,
-  placeOk, exerciseTrends, attendance, clientStatus, shortName, rowsFor, workoutsWithRows, daysBetween,
+  placeOk, equipOf, equipList, MUSCLES, musclesOf, exMatch, exerciseTrends, attendance, clientStatus, shortName, rowsFor, workoutsWithRows, daysBetween,
 } from './logic.js';
 import { demoApi } from './demo.js';
 import { nameEn, nameRu, youtubeSearch } from './names-en.js';
 
-const APP_VERSION = 'v28'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v29'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -33,7 +33,7 @@ const S = {
   meso: {},         // открытый мезоцикл по клиенту
   logSel: {},       // выбор недели/тренировки в журнале
   libQ: '',
-  libPattern: '',
+  libPattern: '', libPlace: '', libEquip: '', libMuscle: '',
 };
 
 const $ = (s) => document.querySelector(s);
@@ -64,7 +64,8 @@ const ICONS = {
   down: 'M12 5v14M6 13l6 6 6-6', up: 'M12 19V5M6 11l6-6 6 6', x: 'M6 6l12 12M18 6L6 18',
   fill: 'M4 12h14M13 6l6 6-6 6', back: 'M15 6l-6 6 6 6', alert: 'M12 8v5M12 16.5v.5M10.3 3.9 2.6 17.4A2 2 0 0 0 4.3 20.4h15.4a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z',
   copy: 'M9 9h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1ZM5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1',
-  next: 'M9 6l6 6-6 6',
+  next: 'M9 6l6 6-6 6', prev: 'M15 6l-6 6 6 6',
+  cal: 'M8 3v3M16 3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z',
   book: 'M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20M8 7h8',
   clock: 'M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z', info: 'M12 11v5M12 8v.5M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
 };
@@ -96,6 +97,11 @@ const chip = (text, tone = '') => (!tone || tone === 'muted' || tone === 'strong
   ? h('span', { class: `meta${tone === 'strong' ? ' meta--strong' : ''}`, text })
   : h('span', { class: `chip chip--${tone}`, text }));
 // Кнопка-иконка: квадрат 44×44, имя для скринридера и подсказка при наведении и фокусе с клавиатуры.
+// 1 упражнение, 2 упражнения, 5 упражнений.
+function plural(n, one, few, many) {
+  const a = n % 10, b = n % 100;
+  return a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many;
+}
 function iconBtn(label, ic, onclick, props = {}) {
   return h('button', { type: 'button', class: 'icon', 'aria-label': label, 'data-tip': label, onclick, ...props }, icon(ic));
 }
@@ -160,11 +166,182 @@ function numErr(v, mode = 'decimal') {
   return mode === 'numeric' ? 'Впиши число цифрами, например 29' : 'Впиши число, например 72,5';
 }
 function input(value, on, { requiredMsg, ...props } = {}) {
+  if (props.type === 'date') { const { type, ...rest } = props; return dateInput(value, on, rest); }
   const numeric = props.inputmode === 'decimal' || props.inputmode === 'numeric';
   const el = h('input', { class: 'input', value: value ?? '', onchange: (e) => { if (numeric && numErr(e.target.value)) return; on(e.target.value); }, ...props });
   if (requiredMsg) guard(el, (v) => (String(v).trim() ? '' : requiredMsg));
   else if (numeric) guard(el, (v) => numErr(v, props.inputmode));
   return el;
+}
+// ---------- Телефон с кодом страны ----------
+// len: цифр в номере без кода; groups: как разбивать при показе.
+const PHONE_CODES = [
+  { id: 'KZ', code: '7', name: 'Казахстан', len: 10, groups: [3, 3, 2, 2], ex: '701 234 56 78' },
+  { id: 'RU', code: '7', name: 'Россия', len: 10, groups: [3, 3, 2, 2], ex: '912 345 67 89' },
+  { id: 'KG', code: '996', name: 'Кыргызстан', len: 9, groups: [3, 3, 3], ex: '700 123 456' },
+  { id: 'UZ', code: '998', name: 'Узбекистан', len: 9, groups: [2, 3, 2, 2], ex: '90 123 45 67' },
+  { id: 'TJ', code: '992', name: 'Таджикистан', len: 9, groups: [2, 3, 2, 2], ex: '90 123 45 67' },
+  { id: 'BY', code: '375', name: 'Беларусь', len: 9, groups: [2, 3, 2, 2], ex: '29 123 45 67' },
+  { id: 'UA', code: '380', name: 'Украина', len: 9, groups: [2, 3, 2, 2], ex: '50 123 45 67' },
+  { id: 'GE', code: '995', name: 'Грузия', len: 9, groups: [3, 2, 2, 2], ex: '555 12 34 56' },
+  { id: 'AM', code: '374', name: 'Армения', len: 8, groups: [2, 3, 3], ex: '77 123 456' },
+  { id: 'AZ', code: '994', name: 'Азербайджан', len: 9, groups: [2, 3, 2, 2], ex: '50 123 45 67' },
+  { id: 'TR', code: '90', name: 'Турция', len: 10, groups: [3, 3, 2, 2], ex: '532 123 45 67' },
+  { id: 'AE', code: '971', name: 'ОАЭ', len: 9, groups: [2, 3, 4], ex: '50 123 4567' },
+];
+const phoneGroups = (digits, groups) => { const out = []; let i = 0; for (const g of groups) { if (i < digits.length) out.push(digits.slice(i, i + g)); i += g; } return out.join(' '); };
+// Разбор сохранённого значения: страна и номер без кода. Не номер (например @ник) — оставляем как есть.
+function parsePhone(v) {
+  const raw = String(v || '').trim();
+  const kz = PHONE_CODES[0];
+  if (!raw) return { cc: kz, rest: '' };
+  if (/[a-zа-яё@]/i.test(raw)) return { cc: kz, rest: raw };
+  const d = raw.replace(/\D/g, '');
+  if (raw.startsWith('+')) {
+    const cc = [...PHONE_CODES].sort((a, b) => b.code.length - a.code.length).find((x) => d.startsWith(x.code));
+    if (cc) {
+      const rest = d.slice(cc.code.length);
+      // +7: 6xx и 7xx — Казахстан, остальное — Россия.
+      const real = cc.code === '7' ? (/^[67]/.test(rest) ? PHONE_CODES[0] : PHONE_CODES[1]) : cc;
+      return { cc: real, rest: phoneGroups(rest, real.groups) };
+    }
+  }
+  return { cc: kz, rest: raw };
+}
+function phoneField(value, on) {
+  const st = parsePhone(value);
+  const id = `ph${++errSeq}`;
+  const num = h('input', { class: 'input', id, type: 'tel', inputmode: 'tel', autocomplete: 'tel-national', value: st.rest, placeholder: st.cc.ex });
+  const code = h('select', { class: 'select', 'aria-label': 'Код страны', autocomplete: 'tel-country-code' },
+    PHONE_CODES.map((x) => h('option', { value: x.id, text: `+${x.code} ${x.name}`, selected: x.id === st.cc.id })));
+  const cc = () => PHONE_CODES.find((x) => x.id === code.value);
+  // Номер без кода: вставили целиком с кодом или с 8 в начале — срезаем.
+  const digits = () => {
+    let d = num.value.replace(/\D/g, '');
+    const c = cc();
+    if (d.length === c.len + c.code.length && d.startsWith(c.code)) d = d.slice(c.code.length);
+    else if (c.code === '7' && d.length === 11 && d.startsWith('8')) d = d.slice(1);
+    return d;
+  };
+  guard(num, () => {
+    const t = num.value.trim();
+    if (!t) return '';
+    if (/[a-zа-яё@]/i.test(t)) return `Впиши номер цифрами, например ${cc().ex}`;
+    const n = digits().length;
+    return n === cc().len ? '' : `В номере ${cc().len} цифр без кода, например ${cc().ex}`;
+  });
+  const commit = () => {
+    if (!num.value.trim()) return on('');
+    // Вставили номер с «+» и кодом: страну берём из него.
+    if (num.value.trim().startsWith('+')) { const p = parsePhone(num.value); code.value = p.cc.id; num.value = p.rest; num.placeholder = p.cc.ex; }
+    if (!num.check()) return;
+    const d = digits();
+    num.value = phoneGroups(d, cc().groups);
+    on(`+${cc().code} ${num.value}`);
+  };
+  num.addEventListener('change', commit);
+  code.addEventListener('change', () => { num.placeholder = cc().ex; clearInvalid(num); if (num.value.trim()) commit(); });
+  return h('div', { class: 'field' }, h('label', { for: id, text: 'Телефон' }), h('div', { class: 'phone' }, code, num));
+}
+// ---------- Дата: поле ДД.ММ.ГГГГ и свой календарь у иконки ----------
+// Встроенный календарь браузера открывается где попало и по-английски, поэтому свой.
+const MONTHS = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
+const MONTHS_GEN = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+const WDAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+const pad2 = (n) => String(n).padStart(2, '0');
+const isoOf = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+const ruOf = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? `${m[3]}.${m[2]}.${m[1]}` : ''; };
+// «21.12.2026», «21.12.26», «2026-12-21» → ISO; пусто → ''; не дата → null.
+function parseRuDate(t) {
+  t = String(t || '').trim();
+  if (!t) return '';
+  let y, mo, d, m;
+  if ((m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(t))) [, y, mo, d] = m;
+  else if ((m = /^(\d{1,2})[.\/\-\s](\d{1,2})[.\/\-\s](\d{2}|\d{4})$/.exec(t))) [, d, mo, y] = m;
+  else return null;
+  y = Number(y); if (y < 100) y += 2000;
+  const dt = new Date(y, Number(mo) - 1, Number(d));
+  return dt.getFullYear() === y && dt.getMonth() === Number(mo) - 1 && dt.getDate() === Number(d) ? isoOf(dt) : null;
+}
+function dateInput(value, on, props = {}) {
+  const el = h('input', { class: 'input', inputmode: 'numeric', autocomplete: 'off', placeholder: 'ДД.ММ.ГГГГ', value: ruOf(value), ...props });
+  guard(el, (v) => (parseRuDate(v) === null ? 'Впиши дату так: 21.12.2026' : ''));
+  let cur = value || '';
+  const set = (iso) => { cur = iso; el.value = ruOf(iso); clearInvalid(el); on(iso); };
+  el.addEventListener('change', () => { const iso = parseRuDate(el.value); if (iso === null) return; el.value = ruOf(iso); if (iso !== cur) { cur = iso; on(iso); } });
+  const btn = h('button', { type: 'button', class: 'datebox__btn', 'aria-label': 'Открыть календарь', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', 'data-tip': 'Открыть календарь' }, icon('cal'));
+  const box = h('div', { class: 'datebox' }, el, btn);
+  let pop = null;
+  const close = (focus = true) => {
+    if (!pop) return;
+    pop.remove(); pop = null;
+    btn.setAttribute('aria-expanded', 'false');
+    document.removeEventListener('pointerdown', outside, true);
+    if (focus) btn.focus();
+  };
+  const outside = (e) => { if (!box.contains(e.target)) close(false); };
+  const open = () => {
+    const sel = parseRuDate(el.value) || cur || '';
+    const today = isoOf(new Date());
+    let focusIso = sel || today;
+    let view = new Date(Number(focusIso.slice(0, 4)), Number(focusIso.slice(5, 7)) - 1, 1);
+    pop = h('div', { class: 'cal', role: 'dialog', 'aria-label': 'Выбор даты' });
+    const draw = (focusDay) => {
+      const y = view.getFullYear(), m = view.getMonth();
+      const start = new Date(y, m, 1 - ((new Date(y, m, 1).getDay() + 6) % 7));
+      const days = Array.from({ length: 42 }, (_, i) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + i));
+      const shift = (n) => { view = new Date(y, m + n, 1); focusIso = isoOf(new Date(view.getFullYear(), view.getMonth(), Math.min(Number(focusIso.slice(8)), new Date(view.getFullYear(), view.getMonth() + 1, 0).getDate()))); draw(false); };
+      pop.replaceChildren(
+        h('div', { class: 'cal__head' },
+          h('b', { class: 'cal__title', 'aria-live': 'polite', text: `${MONTHS[m]} ${y}` }),
+          iconBtn('Предыдущий месяц', 'prev', () => shift(-1)),
+          iconBtn('Следующий месяц', 'next', () => shift(1))),
+        h('div', { class: 'cal__grid', role: 'grid' },
+          WDAYS.map((w) => h('span', { class: 'cal__wd', 'aria-hidden': 'true', text: w })),
+          days.map((d) => {
+            const iso = isoOf(d);
+            return h('button', { type: 'button', role: 'gridcell', class: `cal__day${d.getMonth() !== m ? ' is-out' : ''}${iso === today ? ' is-today' : ''}${iso === sel ? ' is-on' : ''}`,
+              tabindex: iso === focusIso ? '0' : '-1', 'aria-selected': String(iso === sel), 'aria-label': `${d.getDate()} ${MONTHS_GEN[d.getMonth()]} ${d.getFullYear()}`, 'data-iso': iso, text: String(d.getDate()),
+              onclick: () => { set(iso); close(); } });
+          })),
+        h('div', { class: 'cal__foot' },
+          h('button', { type: 'button', class: 'btn btn--ghost btn--small', text: 'Очистить дату', onclick: () => { set(''); close(); } }),
+          h('button', { type: 'button', class: 'btn btn--small', text: 'Выбрать сегодня', onclick: () => { set(today); close(); } })));
+      if (focusDay !== false) pop.querySelector(`[data-iso="${focusIso}"]`)?.focus({ preventScroll: true });
+    };
+    pop.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); close(); return; }
+      const t = e.target.dataset?.iso;
+      if (!t) return;
+      const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key];
+      const d = new Date(Number(t.slice(0, 4)), Number(t.slice(5, 7)) - 1, Number(t.slice(8)));
+      if (step) d.setDate(d.getDate() + step);
+      else if (e.key === 'PageUp') d.setMonth(d.getMonth() - 1);
+      else if (e.key === 'PageDown') d.setMonth(d.getMonth() + 1);
+      else return;
+      e.preventDefault();
+      focusIso = isoOf(d);
+      view = new Date(d.getFullYear(), d.getMonth(), 1);
+      draw();
+    });
+    // Поле лежит внутри <label>: клик по пустому месту календаря не должен прыгать в поле.
+    pop.addEventListener('click', (e) => { if (!e.target.closest('button')) e.preventDefault(); });
+    box.append(pop);
+    draw();
+    btn.setAttribute('aria-expanded', 'true');
+    document.addEventListener('pointerdown', outside, true);
+    // Под полем у иконки; не помещается — над полем. По горизонтали держим в пределах окна.
+    let clip = box.parentElement;
+    while (clip && clip !== document.body && !/(auto|scroll|hidden)/.test(getComputedStyle(clip).overflowY)) clip = clip.parentElement;
+    const lim = (clip && clip !== document.body ? clip : document.documentElement).getBoundingClientRect();
+    const b = box.getBoundingClientRect(), pr = pop.getBoundingClientRect();
+    const bottom = Math.min(lim.bottom, innerHeight), top = Math.max(lim.top, 0);
+    if (b.bottom + 8 + pr.height > bottom && b.top - 8 - pr.height >= top) pop.classList.add('is-up');
+    const left = pr.left;
+    if (left < 8) pop.style.transform = `translateX(${8 - left}px)`;
+  };
+  btn.addEventListener('click', () => (pop ? close() : open()));
+  return box;
 }
 // Выбор из готовых вариантов; своё значение — только через «Другое…».
 // options: ['8–12', ['90', '90 с']]; empty — подпись пустого варианта (например, значение по схеме).
@@ -535,7 +712,7 @@ function viewHome() {
       h('h2', { class: 'h2', text: S.showArchived ? 'Архив' : 'Клиенты' }),
       h('div', { class: 'row' },
         h('button', { class: 'btn btn--ghost btn--small', onclick: () => { S.showArchived = !S.showArchived; render(); }, text: S.showArchived ? 'Активные' : 'Архив' }),
-        h('button', { class: 'btn btn--primary btn--small', onclick: newClientSheet, text: '+ Клиент' }))),
+        h('button', { class: 'btn btn--primary btn--small', onclick: newClientSheet, text: 'Добавить клиента' }))),
     h('label', { class: 'field', style: 'margin-bottom:8px' }, h('span', { text: 'Найти клиента' }),
       h('input', { class: 'input', type: 'search', placeholder: 'Имя или цель, например «похудение»', value: S.q, oninput: (e) => { S.q = e.target.value; S.page = 1; rerenderList(); }, id: 'search' })),
     h('div', { class: 'seg', style: 'margin-bottom:8px' }, [['', 'Все'], ...CLIENT_FORMATS.map((f) => [f.id, f.label])].map(([id, t]) =>
@@ -787,7 +964,7 @@ function viewClient(c) {
         h('h1', { class: 'h1', text: c.name }),
         h('div', { class: 'muted', style: 'margin-top:8px', text: [c.goal, schemeOf(c)?.name].filter(Boolean).join(' · ') || 'Цель не указана' })),
       h('div', { class: 'row' },
-        h('button', { class: 'btn btn--small', onclick: (e) => shareSheet(c, e.currentTarget), text: 'Ссылка клиенту' }),
+        h('button', { class: 'btn btn--small', onclick: (e) => shareSheet(c, e.currentTarget), text: 'Поделиться ссылкой' }),
         h('button', { class: 'btn btn--ghost btn--small', text: c.archived ? 'Вернуть из архива' : 'В архив', onclick: async () => { await save('clients', { id: c.id, archived: !c.archived }); render(); } }))),
     h('div', { class: 'client__meta' },
       chip(formatOf(c).label + (selfLogs(c) ? ' · отмечает сам' : ''), 'muted'),
@@ -814,7 +991,7 @@ async function shareSheet(c, btn) {
     h('p', { class: 'muted', style: 'margin:0', text: 'По ссылке клиент видит программу на неделю и тренировку на сегодня. Анкеты, FMS и твоих заметок там нет.' }),
     h('input', { class: 'input', value: url, readonly: true, onfocus: (e) => e.target.select() })),
   (wrap) => [
-    h('button', { class: 'btn btn--ghost btn--danger', text: 'Новая ссылка', onclick: (e) => inlineConfirm(e.currentTarget.parentElement, {
+    h('button', { class: 'btn btn--ghost btn--danger', text: 'Выпустить новую ссылку', onclick: (e) => inlineConfirm(e.currentTarget.parentElement, {
       text: `Выпустить новую ссылку для ${c.name}? Старая перестанет работать.`, verb: 'Выпустить новую',
       onConfirm: async (ev) => {
         try { const { row } = await busy(ev.currentTarget, 'Выпускаю…', () => api('share', { client_id: c.id })); Object.assign(c, row); }
@@ -822,7 +999,7 @@ async function shareSheet(c, btn) {
         wrap.remove();
         shareSheet(c);
       } }) }),
-    h('button', { class: 'btn btn--primary', text: 'Скопировать', onclick: async () => {
+    h('button', { class: 'btn btn--primary', text: 'Скопировать ссылку', onclick: async () => {
       try { await navigator.clipboard.writeText(url); toast('Ссылка скопирована'); } catch { toast('Выдели ссылку и скопируй вручную'); }
     } }),
   ]);
@@ -966,7 +1143,7 @@ function tabLog(c) {
     info.goal ? h('p', { class: 'muted small', style: 'margin:0 0 12px', text: info.goal }) : null,
     stored && list.some((r) => stored.rows[r.id]) ? h('div', { class: 'draft-note' },
       h('span', { text: `Восстановлен несохранённый ввод, ${draftAgo(stored.at)}` }),
-      h('button', { class: 'btn btn--ghost btn--small', text: 'Сбросить', onclick: () => { draftDrop(dKey); render(); } })) : null,
+      h('button', { class: 'btn btn--ghost btn--small', text: 'Сбросить ввод', onclick: () => { draftDrop(dKey); render(); } })) : null,
     list.length ? cards : emptyState(`В ${sel.workout || 'тренировке'} нет упражнений на МЦ${meso}`, 'Выбери другую тренировку выше или добавь упражнения в программе.', act('Открыть программу', () => { S.tab[c.id] = 'program'; S.meso[c.id] = meso; render(); }, true)),
     list.length ? h('div', { class: 'sticky-save' }, h('button', { class: 'btn btn--primary', text: 'Сохранить тренировку', onclick: (e) => saveAll(e.currentTarget) })) : null);
 }
@@ -1077,7 +1254,7 @@ function tabProgram(c) {
     h('div', { class: 'seg' }, [1, 2, 3].map((i) => h('button', { class: [i === m ? 'is-active' : '', i === nowMeso ? 'is-now' : ''].filter(Boolean).join(' ') || null, 'data-tip': i === nowMeso ? 'Клиент сейчас в этом мезоцикле' : null, onclick: () => { S.meso[c.id] = i; render(); } },
       i === nowMeso ? h('span', { class: 'seg__now', 'aria-hidden': 'true' }) : null, `МЦ${i} · нед. ${i * 4 - 3}–${i * 4}`, i === nowMeso ? h('span', { class: 'sr-only', text: ' (сейчас)' }) : null))),
     h('span', { class: 'spacer' }),
-    h('button', { class: 'btn btn--small', text: 'ИИ: составить', onclick: () => aiProgramSheet(c, m) }),
+    h('button', { class: 'btn btn--small', text: 'Составить с ИИ', onclick: () => aiProgramSheet(c, m) }),
     m > 1 ? h('button', { class: 'btn btn--small', text: `Скопировать из МЦ${m - 1}`, onclick: () => copyMeso(c, m - 1, m) }) : null);
 
   const ph = (k) => (scheme?.meso?.[m - 1]?.[k] ?? '');
@@ -1139,7 +1316,10 @@ function workoutBlock(c, m, w, list, flags) {
     await save('clients', { id: c.id, places });
     render();
   };
+  // Свёрнутость запоминаем в браузере: переживает перерисовку и перезагрузку.
+  const fold = `trainee:fold:${c.id}:${m}:${w}`;
   const add = async () => {
+    localStorage.removeItem(fold);
     const last = list[list.length - 1];
     const block = nextBlock(last?.block);
     const meta = SCHEME_REPS(c, m);
@@ -1147,13 +1327,18 @@ function workoutBlock(c, m, w, list, flags) {
     render();
     exercisePicker(c, row, place);
   };
-  return h('div', { class: 'wo', 'data-wo': `${m}${w}` },
+  const closed = localStorage.getItem(fold) === '1';
+  const toggle = () => { if (closed) localStorage.removeItem(fold); else localStorage.setItem(fold, '1'); render(); };
+  const n = list.length;
+  return h('div', { class: `wo${closed ? ' is-closed' : ''}`, 'data-wo': `${m}${w}` },
     h('div', { class: 'wo__head' },
-      h('div', { class: 'wo__title', text: w }),
+      h('button', { type: 'button', class: 'wo__toggle', 'aria-expanded': String(!closed), 'aria-label': `Тренировка ${w}`, 'data-tip': `${closed ? 'Развернуть' : 'Свернуть'} ${w}`, onclick: toggle },
+        icon('next'), h('span', { class: 'wo__title', text: w })),
+      closed ? h('span', { class: 'muted small', text: n ? `${n} ${plural(n, 'упражнение', 'упражнения', 'упражнений')}` : 'Пусто' }) : null,
       select(PLACES, place, setPlace, { class: 'wo__place', label: `Где проходит ${w}` }),
       h('span', { class: 'spacer' }),
-      h('button', { class: 'btn btn--small', text: '+ Упражнение', onclick: add })),
-    list.length ? list.map((r) => programRow(c, r, flags, place, list)) : h('div', { class: 'empty small', text: 'Упражнений нет. Если в этом мезоцикле такой тренировки нет, так и оставь.' }));
+      h('button', { class: 'btn btn--small', text: 'Добавить упражнение', onclick: add })),
+    closed ? null : list.length ? list.map((r) => programRow(c, r, flags, place, list)) : h('div', { class: 'empty small', text: 'Упражнений нет. Если в этом мезоцикле такой тренировки нет, так и оставь.' }));
 }
 
 function nextBlock(b) {
@@ -1164,11 +1349,15 @@ function nextBlock(b) {
 
 // Выбор упражнения нажатием: поиск, фильтр по паттерну строки и по месту.
 function exercisePicker(c, r, place) {
-  const st = { q: '', pattern: rowPattern(c, r), here: true };
+  const st = { q: '', pattern: rowPattern(c, r), place, equip: '', muscle: '' };
   const list = h('div', { class: 'picklist' });
   const q = h('input', { class: 'input', type: 'search', placeholder: 'Например: тяга или row' });
   const pat = pick(allPatterns(), st.pattern, (v) => { st.pattern = v; draw(); }, { empty: 'Все паттерны', label: 'Паттерн', custom: false });
-  const here = h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: true, onchange: (e) => { st.here = e.target.checked; draw(); } }), `Только для: ${place}`);
+  const where = pick(PLACES, st.place, (v) => { st.place = v; draw(); }, { empty: 'Любое место', label: 'Где', custom: false });
+  const eq = pick(equipList(S.data.exercises), '', (v) => { st.equip = v; draw(); }, { empty: 'Любой', label: 'Инвентарь', custom: false });
+  const mus = pick(MUSCLES, '', (v) => { st.muscle = v; draw(); }, { empty: 'Все группы', label: 'Мышцы', custom: false });
+  const filtered = () => st.pattern || st.place || st.equip || st.muscle;
+  const resetAll = () => { Object.assign(st, { pattern: '', place: '', equip: '', muscle: '' }); [pat, where, eq, mus].forEach((x) => { x.value = ''; }); draw(); };
   let wrap;
   const choose = async (name) => {
     const ex = exByName(name);
@@ -1180,17 +1369,18 @@ function exercisePicker(c, r, place) {
   };
   function draw() {
     const term = st.q.trim().toLowerCase();
-    const found = S.data.exercises.filter((e) => (!st.pattern || e.pattern === st.pattern) && (!st.here || placeOk(e, place)) && (!term || e.name.toLowerCase().includes(term) || nameEn(e.name).toLowerCase().includes(term)));
-    list.replaceChildren(
-      ...found.slice(0, 120).map((e) => h('button', { type: 'button', class: `pickitem${e.name === r.name ? ' is-on' : ''}`, onclick: () => choose(e.name) },
-        h('span', { class: 'pickitem__name', text: e.name }), h('span', { class: 'pickitem__meta', text: [e.pattern, e.equipment].filter(Boolean).join(' · ') }))),
+    const found = S.data.exercises.filter((e) => exMatch(e, st) && (!term || e.name.toLowerCase().includes(term) || nameEn(e.name).toLowerCase().includes(term)));
+    // Пустые части (null) пропускаем, иначе браузер печатает их словом «null».
+    list.replaceChildren(...[
+      found.slice(0, 120).map((e) => h('button', { type: 'button', class: `pickitem${e.name === r.name ? ' is-on' : ''}`, onclick: () => choose(e.name) },
+        h('span', { class: 'pickitem__name', text: e.name }), h('span', { class: 'pickitem__meta', text: [e.pattern, ...equipOf(e)].filter(Boolean).join(', ') }))),
       found.length ? null : emptyState('Ничего не нашлось', term ? 'Сбрось фильтры или впиши упражнение как есть.' : 'Под эти фильтры упражнений нет.',
-        st.pattern || st.here ? act('Сбросить фильтры', () => { st.pattern = ''; st.here = false; pat.value = ''; here.querySelector('input').checked = false; draw(); }, true) : null),
-      term ? h('button', { type: 'button', class: 'btn btn--small', style: 'justify-self:start', text: `Вписать как есть: «${st.q.trim()}»`, onclick: () => choose(st.q.trim()) }) : null);
+        filtered() ? act('Сбросить фильтры', resetAll, true) : null),
+      term ? h('button', { type: 'button', class: 'btn btn--small', style: 'justify-self:start', text: `Вписать как есть: «${st.q.trim()}»`, onclick: () => choose(st.q.trim()) }) : null].flat().filter(Boolean));
   }
   q.addEventListener('input', () => { st.q = q.value; draw(); });
   draw();
-  wrap = sheet('Упражнение', h('div', { class: 'meso-box' }, field('Найти по названию', q), h('div', { class: 'grid2', style: 'align-items:end' }, field('Паттерн движения', pat), here), list), (w) => [h('button', { class: 'btn btn--ghost', text: 'Закрыть', onclick: () => w.remove() })]);
+  wrap = sheet('Упражнение', h('div', { class: 'meso-box' }, field('Найти по названию', q), h('div', { class: 'grid2' }, field('Паттерн движения', pat), field('Где', where), field('Инвентарь', eq), field('Группа мышц', mus)), list), (w) => [h('button', { class: 'btn btn--ghost', text: 'Закрыть', onclick: () => w.remove() })]);
 }
 
 const BLOCKS = ['A1', 'A2', 'A3', 'B1', 'B2', 'B3', 'C1', 'C2', 'C3', 'D1', 'D2', 'D3', 'E1', 'E2', 'E3'];
@@ -1323,7 +1513,7 @@ function aiProgramSheet(c, m) {
     h('p', { class: 'muted small', style: 'margin:0', text: 'ИИ соберёт черновик из вашей библиотеки с учётом ограничений, FMS и места тренировки. Перед добавлением его можно просмотреть. Имя и контакты клиента не отправляются.' }));
   const body = h('div', { class: 'meso-box' }, form);
   let result = null;
-  const go = h('button', { class: 'btn btn--primary', text: 'Составить' });
+  const go = h('button', { class: 'btn btn--primary', text: 'Составить программу' });
   sheet(`ИИ: программа МЦ${m}`, body, (wrap) => {
     go.onclick = async () => {
       if (result) return apply(wrap);
@@ -1362,7 +1552,7 @@ function aiProgramSheet(c, m) {
         byW[w].map((r) => h('div', { class: 'ai-row' }, h('span', { class: 'ai-row__b', text: r.block }), h('span', { text: r.name }), h('span', { class: 'muted num', text: `${r.sets}×${r.reps}` }))))),
       result.dropped.length ? h('p', { class: 'muted small', style: 'margin:0', text: `Отброшено ${result.dropped.length}: ${result.dropped.slice(0, 3).join('; ')}${result.dropped.length > 3 ? '…' : ''}` }) : null,
       !result.rows.length ? h('p', { class: 'warn', text: 'Подходящих упражнений не получилось. Попробуй ещё раз или измени пожелания.' }) : null].flat(Infinity).filter(Boolean));
-    go.textContent = result.rows.length ? `Добавить (${result.rows.length})` : 'Закрыть';
+    go.textContent = result.rows.length ? `Добавить в программу (${result.rows.length})` : 'Закрыть';
     if (!result.rows.length) { result = null; go.onclick = () => document.querySelector('.sheet')?.remove(); }
   }
 
@@ -1387,7 +1577,7 @@ function aiProgramSheet(c, m) {
 function aiSwapSheet(c, r, place, flags, siblings) {
   const reason = h('input', { class: 'input', placeholder: 'Например: болит колено, нет штанги' });
   const list = h('div', { class: 'ai-opts' });
-  const go = h('button', { class: 'btn btn--primary', text: 'Подобрать' });
+  const go = h('button', { class: 'btn btn--primary', text: 'Подобрать замену' });
   sheet('ИИ: замена упражнения', h('div', { class: 'meso-box' },
     h('p', { class: 'small', style: 'margin:0' }, 'Сейчас: ', h('b', { text: r.name })),
     field('Причина (необязательно)', reason), list), (wrap) => {
@@ -1436,7 +1626,7 @@ function tabChat(c) {
     list.scrollTop = list.scrollHeight;
   };
   const box = h('textarea', { class: 'textarea', rows: '2', placeholder: 'Например: почему не растёт присед?' });
-  const send = h('button', { class: 'btn btn--primary', text: 'Спросить' });
+  const send = h('button', { class: 'btn btn--primary', text: 'Задать вопрос' });
   const quickRow = h('div', { class: 'row', style: 'margin:8px 0' });
   const ask = async (text) => {
     text = (text ?? box.value).trim();
@@ -1597,15 +1787,17 @@ function tabProfile(c) {
   const setFms = async (n, patch) => {
     const all = JSON.parse(JSON.stringify(c.fms || {}));
     all[n] = { ...(all[n] || {}), ...patch };
+    // Сразу в объект клиента: следующее поле (правая сторона) соберётся уже с левой, даже если сохранение ещё идёт.
+    c.fms = all;
     await up({ fms: all });
     render();
   };
 
   return h('div', {},
     h('div', { class: 'meso-box' },
-      h('div', { class: 'grid2' },
+      h('div', { class: 'grid2 grid2--stack' },
         field('Имя и фамилия', input(c.name, (v) => v.trim() && up({ name: v.trim() }))),
-        field('Контакт (телефон / мессенджер)', input(c.contact, (v) => up({ contact: v })))),
+        phoneField(c.contact, (v) => up({ contact: v || null }))),
       h('div', { class: 'grid4' },
         field('Пол', select([['', '—'], ['Ж', 'Ж'], ['М', 'М']], c.sex, (v) => up({ sex: v || null }))),
         field('Возраст', input(c.age, (v) => up({ age: num(v) }), { inputmode: 'numeric' })),
@@ -1680,24 +1872,29 @@ async function copyText(text, done) {
 function viewLibrary() {
   const patterns = [...new Set(S.data.exercises.map((e) => e.pattern).filter(Boolean))];
   const q = S.libQ.trim().toLowerCase();
-  const list = S.data.exercises.filter((e) => (!S.libPattern || e.pattern === S.libPattern) && (!q || e.name.toLowerCase().includes(q)))
+  const lf = { pattern: S.libPattern, place: S.libPlace, equip: S.libEquip, muscle: S.libMuscle };
+  const list = S.data.exercises.filter((e) => exMatch(e, lf) && (!q || e.name.toLowerCase().includes(q) || nameEn(e.name).toLowerCase().includes(q)))
     .sort((a, b) => sortKey(a.name).localeCompare(sortKey(b.name), 'ru'));
   const LIB_PER = 50;
   const libPage = Math.min(S.libPage || 1, Math.max(1, Math.ceil(list.length / LIB_PER)));
   return [
     topBar(h('button', { class: 'btn btn--ghost btn--small', onclick: () => go('#/'), text: 'Клиенты' })),
-    h('div', { class: 'section' }, h('h1', { class: 'h1', text: 'Упражнения' }), h('button', { class: 'btn btn--primary btn--small', text: '+ Упражнение', onclick: () => exerciseSheet({ gym: true }) })),
+    h('div', { class: 'section' }, h('h1', { class: 'h1', text: 'Упражнения' }), h('button', { class: 'btn btn--primary btn--small', text: 'Добавить упражнение', onclick: () => exerciseSheet({ gym: true }) })),
     h('div', { class: 'grid2', style: 'margin-bottom:8px' },
       field(`Найти упражнение (всего ${S.data.exercises.length})`, h('input', { class: 'input', id: 'libq', type: 'search', placeholder: 'Например: присед или squat', value: S.libQ, oninput: (e) => { S.libQ = e.target.value; S.libPage = 1; const pos = e.target.selectionStart; render(); const el = $('#libq'); el.focus(); el.setSelectionRange(pos, pos); } })),
       field('Паттерн движения', select([['', 'Все паттерны'], ...patterns], S.libPattern, (v) => { S.libPattern = v; S.libPage = 1; render(); }))),
+    h('div', { class: 'grid3', style: 'margin-bottom:8px' },
+      field('Где', select([['', 'Любое место'], ...PLACES], S.libPlace, (v) => { S.libPlace = v; S.libPage = 1; render(); })),
+      field('Инвентарь', select([['', 'Любой'], ...equipList(S.data.exercises)], S.libEquip, (v) => { S.libEquip = v; S.libPage = 1; render(); })),
+      field('Группа мышц', select([['', 'Все группы'], ...MUSCLES], S.libMuscle, (v) => { S.libMuscle = v; S.libPage = 1; render(); }))),
     dataTable('dt--lib', ['Название ↑', 'Паттерн', 'Где можно', 'Ограничения', ''], list.slice((libPage - 1) * LIB_PER, libPage * LIB_PER).map((e) => dtRow(() => exerciseSheet(e), [
       h('div', { class: 'dt__main' }, h('button', { class: 'dt__link', text: e.name })),
       h('div', { 'data-label': 'Паттерн' }, chip(e.pattern || '—', 'muted')),
       h('div', { 'data-label': 'Где' }, chip([e.home && 'Дом', e.outdoor && 'Площадка', e.gym && 'Зал'].filter(Boolean).join(', ') || '—', 'muted')),
       h('div', { class: e.flag ? '' : 'is-blank', 'data-label': 'Ограничения' }, e.flag ? chip(e.flag, 'warn') : chip('—', 'muted')),
       iconBtn('Скопировать название', 'copy', () => copyText(e.name, 'Название скопировано'), { 'aria-label': `Скопировать название: ${e.name}` })])),
-    emptyState('Упражнений не нашлось', `Нет упражнений${q ? ` по запросу «${S.libQ.trim()}»` : ''}${S.libPattern ? ` с паттерном «${S.libPattern}»` : ''}. Сбрось фильтры или добавь своё.`,
-      act('Сбросить фильтры', () => { S.libQ = ''; S.libPattern = ''; S.libPage = 1; render(); }, true), act('Добавить упражнение', () => exerciseSheet({ gym: true, name: S.libQ.trim() })))),
+    emptyState('Упражнений не нашлось', `Нет упражнений${q ? ` по запросу «${S.libQ.trim()}»` : ' под эти фильтры'}. Сбрось фильтры или добавь своё.`,
+      act('Сбросить фильтры', () => { Object.assign(S, { libQ: '', libPattern: '', libPlace: '', libEquip: '', libMuscle: '', libPage: 1 }); render(); }, true), act('Добавить упражнение', () => exerciseSheet({ gym: true, name: S.libQ.trim() })))),
     pager(list.length, libPage, LIB_PER, (p) => { S.libPage = p; render(); scrollTo(0, 0); }),
   ];
 }
@@ -1736,11 +1933,11 @@ function exerciseSheet(e) {
     field('Заметки тренера', input(d.notes, (v) => { d.notes = v; })),
     h('datalist', { id: 'exlist2' }, S.data.exercises.map((x) => h('option', { value: x.name })))),
   (wrap) => [
-    e.id ? h('button', { class: 'btn btn--ghost btn--danger', text: 'Удалить', onclick: (ev) => inlineConfirm(ev.currentTarget.parentElement, {
+    e.id ? h('button', { class: 'btn btn--ghost btn--danger', text: 'Удалить упражнение', onclick: (ev) => inlineConfirm(ev.currentTarget.parentElement, {
       text: `Удалить «${e.name}» из библиотеки?`, verb: 'Удалить упражнение',
       onConfirm: async () => { wrap.remove(); await removeWithUndo('exercises', e, `«${e.name}» удалено из библиотеки`); } }) }) : null,
     h('button', { class: 'btn btn--ghost', onclick: () => wrap.remove(), text: 'Отмена' }),
-    h('button', { class: 'btn btn--primary', text: 'Сохранить', onclick: async () => {
+    h('button', { class: 'btn btn--primary', text: e.id ? 'Сохранить изменения' : 'Добавить в библиотеку', onclick: async () => {
       if (!checkFields([exName])) return;
       await save('exercises', { ...d, name: d.name.trim(), ord: d.ord ?? S.data.exercises.length });
       wrap.remove(); render();
@@ -1893,7 +2090,7 @@ function viewRef(id) {
     : [skStatus('Загружаю справочник…'), h('div', { class: 'sk-in', 'aria-hidden': 'true' }, sk('160px', 26, 'margin:8px 0 16px'), sk('100%', 44, 'margin-bottom:16px;border-radius:10px')), skCards(6)]];
   if (id) {
     const a = REF.articles.find((x) => x.id === id);
-    if (!a) return [top, h('div', { class: 'empty' }, 'Такой статьи нет. ', h('a', { href: '#/ref', text: 'К справочнику' }))];
+    if (!a) return [top, h('div', { class: 'empty' }, 'Такой статьи нет. ', h('a', { href: '#/ref', text: 'Открыть справочник' }))];
     const sibs = a.sec.articles.filter((x) => x !== a);
     return [top,
       h('a', { class: 'back', href: '#/ref' }, icon('back'), 'Справочник'),

@@ -240,7 +240,7 @@ function exerciseCard(r, week, c, scheme, logWeek) {
       p.tempo ? chip(`темп ${p.tempo}`, 'muted') : null,
       p.rest ? chip(`отдых ${/\D/.test(p.rest) ? p.rest : `${p.rest} с`}`, 'muted') : null),
     r.note ? h('div', { class: 'ex-card__note', text: r.note }) : null,
-    r.video && /^https?:\/\//.test(r.video) ? h('div', { style: 'margin-top:8px' }, h('a', { href: r.video, target: '_blank', rel: 'noopener noreferrer', text: 'Видео техники' })) : null,
+    r.video && /^https?:\/\//.test(r.video) ? h('div', { style: 'margin-top:8px' }, h('a', { href: r.video, target: '_blank', rel: 'noopener noreferrer', text: 'Смотреть видео техники' })) : null,
     techButtons(r.name),
     logWeek ? logFields(r, p, logWeek, c, scheme) : null);
 }

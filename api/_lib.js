@@ -3,7 +3,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-export const VERSION = 'v28'; // менять вместе с APP_VERSION в app.js
+export const VERSION = 'v29'; // менять вместе с APP_VERSION в app.js
 
 export function send(res, status, data) {
   res.statusCode = status;
@@ -100,7 +100,24 @@ export async function ensureSeed() {
     jobs.push(sb('warmups', { method: 'POST', body: JSON.stringify(rows), headers: { Prefer: 'return=minimal' } }));
   }
   await Promise.all(jobs);
+  if (ex.length) await fixPatterns();
   return jobs.length > 0;
+}
+
+// Исправления паттернов в уже заполненной библиотеке: [название, был, стал].
+// Меняем только строки со старым паттерном, ручные правки тренера не трогаем. Раз на запуск функции.
+let patternsFixed = false;
+async function fixPatterns() {
+  if (patternsFixed) return;
+  const fixes = seedFile('pattern-fixes.json');
+  const from = [...new Set(fixes.map(([, was]) => was))];
+  const rows = await sb(`exercises?select=id,name,pattern&pattern=in.(${encodeURIComponent(from.map((x) => `"${x}"`).join(','))})`);
+  const todo = rows.flatMap((r) => {
+    const f = fixes.find(([name, was]) => name === r.name && was === r.pattern);
+    return f ? [[r.id, f[2]]] : [];
+  });
+  await Promise.all(todo.map(([id, pattern]) => sb(`exercises?id=eq.${id}`, { method: 'PATCH', body: JSON.stringify({ pattern }), headers: { Prefer: 'return=minimal' } })));
+  patternsFixed = true;
 }
 
 export function fail(res, e) {

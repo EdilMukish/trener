@@ -106,12 +106,33 @@ input.input[type="date"]::-webkit-date-and-time-value { text-align: left; margin
 .textarea { min-height: 80px; resize: vertical; }
 .select { appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%235d636d' stroke-width='2.5' stroke-linecap='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E"); background-position: calc(100% - 12px) 50%; background-repeat: no-repeat; padding-right: 32px; }
 .field { display: grid; gap: 8px; }
-.field > span { font-size: 14px; color: var(--muted); font-weight: 500; }
+.field > span, .field > label { font-size: 14px; color: var(--muted); font-weight: 500; }
+/* Дата: поле и иконка календаря справа; календарь открывается у иконки. */
+.datebox { position: relative; }
+.datebox .input { padding-right: 48px; }
+.datebox__btn { position: absolute; top: 50%; right: 2px; transform: translateY(-50%); width: 44px; height: 44px; display: grid; place-items: center; border-radius: var(--radius-s); color: var(--muted); }
+.datebox__btn:hover, .datebox__btn[aria-expanded='true'] { color: var(--ink); }
+.datebox__btn .ico { width: 20px; height: 20px; }
+.cal { position: absolute; top: calc(100% + 8px); right: 0; z-index: 30; width: 328px; max-width: calc(100vw - 16px); padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 8px 24px rgba(22,24,29,.07); display: grid; gap: 8px; }
+.cal.is-up { top: auto; bottom: calc(100% + 8px); }
+.cal__head { display: flex; align-items: center; gap: 4px; }
+.cal__title { flex: 1; font-size: 16px; font-weight: 600; padding-left: 4px; }
+.cal__grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 0; }
+.cal__wd { font-size: 12px; color: var(--muted); text-align: center; padding: 4px 0; }
+.cal__day { height: 44px; border-radius: var(--radius-s); font-size: 14px; font-variant-numeric: tabular-nums; color: var(--ink); }
+.cal__day:hover { background: var(--surface-2); }
+.cal__day.is-out { color: var(--muted); opacity: .6; }
+.cal__day.is-today { box-shadow: inset 0 0 0 1px var(--line-strong); font-weight: 600; }
+.cal__day.is-on { background: var(--blue); color: var(--blue-ink); font-weight: 600; box-shadow: none; }
+.cal__foot { display: flex; justify-content: space-between; gap: 8px; }
+/* Телефон: код страны + номер в одну строку. */
+.phone { display: grid; grid-template-columns: minmax(0, 176px) minmax(0, 1fr); gap: 8px; }
 .input[aria-invalid='true'] { border-color: var(--bad); }
 .field__err { font-size: 14px; line-height: 1.5; color: var(--bad); font-weight: 500; }
 .field > .field__err { color: var(--bad); }
 label > .field__err { display: block; margin-top: 4px; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+@media (max-width: 520px) { .grid2--stack { grid-template-columns: 1fr; } }
 .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 @media (max-width: 520px) { .grid3 { grid-template-columns: 1fr 1fr; } .grid3 > :first-child { grid-column: 1 / -1; } .grid4 { grid-template-columns: 1fr 1fr; } }
@@ -204,7 +225,7 @@ label > .field__err { display: block; margin-top: 4px; }
 /* ---------- Вкладки ---------- */
 .tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; margin: 16px -16px 16px; padding: 8px 16px; position: sticky; top: 0; background: var(--ground); z-index: 5; border-bottom: 1px solid var(--line-strong); }
 .tabs::-webkit-scrollbar { display: none; }
-.tab { padding: 8px 16px; font-weight: 600; color: var(--muted); white-space: nowrap; border-radius: 999px; min-height: 44px; min-width: 44px; }
+.tab { flex: none; padding: 8px 16px; font-weight: 600; color: var(--muted); white-space: nowrap; border-radius: 999px; min-height: 44px; min-width: 44px; }
 .tab.is-active { color: var(--surface); background: var(--ink); }
 @media (hover: hover) { .tab:not(.is-active):hover { color: var(--ink); background: var(--surface-2); } }
 .seg { display: inline-flex; background: var(--surface-2); padding: 4px; gap: 4px; border-radius: 999px; flex-wrap: wrap; }
@@ -216,7 +237,13 @@ label > .field__err { display: block; margin-top: 4px; }
 
 /* ---------- Программа ---------- */
 .wo { margin-bottom: 24px; }
-.wo__head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.wo__head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+.wo__head > * { white-space: nowrap; }
+/* Т1/Т2 сворачиваются нажатием на заголовок: шеврон вправо, когда свёрнуто, вниз, когда открыто. */
+.wo__toggle { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 4px 0 0; margin-left: -4px; border-radius: var(--radius-s); color: var(--muted); }
+.wo__toggle .ico { width: 20px; height: 20px; transform: rotate(90deg); transition: transform var(--motion-200) var(--ease-out); }
+.wo.is-closed .wo__toggle .ico { transform: none; }
+.wo.is-closed { margin-bottom: 8px; }
 .wo__title { font: 600 19px/1.1 var(--font); display: inline-grid; place-items: center; min-width: 40px; height: 32px; padding: 0 8px; border-radius: 8px; background: var(--ink); color: var(--surface); }
 .wo__place { width: auto; min-height: 44px; padding: 8px 32px 8px 12px; font-size: 16px; border-radius: 999px; }
 .prow { background: var(--surface); padding: 12px; margin-bottom: 8px; display: grid; gap: 8px; border: 1px solid var(--line); border-radius: var(--radius); }
@@ -379,6 +406,7 @@ label > .field__err { display: block; margin-top: 4px; }
 @media (prefers-reduced-motion: reduce) {
   .btn:active, .card--link:active, .alert:active, .tab:active, .seg button:active, .icon:active, .load .fill:active, .yn button:active, .check:active, .back:active, :where(button):active { transform: none; }
   :where(button):active { opacity: .7; }
+  .wo__toggle .ico { transition: none; }
   /* Только прозрачность, не дольше 150 мс: без выезда снизу и масштаба */
   .sheet__box, .toast, .toast--out, .sheet.is-closing .sheet__box { transition: opacity var(--motion-150) ease; }
   .sheet::before, .sheet.is-closing::before { transition: opacity var(--motion-150) ease; }
