@@ -8,7 +8,7 @@ import {
 import { demoApi } from './demo.js';
 import { nameEn, nameRu, youtubeSearch } from './names-en.js';
 
-const APP_VERSION = 'v37'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v38'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -1032,7 +1032,8 @@ function viewClient(c) {
       h('div', { class: 'row' },
         tab === 'profile' ? null : h('button', { class: 'btn btn--small', onclick: () => open('profile'), text: 'Анкета' }),
         h('button', { class: 'btn btn--small', onclick: (e) => shareSheet(c, e.currentTarget), text: 'Поделиться ссылкой' }),
-        h('button', { class: 'btn btn--ghost btn--small', text: c.archived ? 'Вернуть из архива' : 'В архив', onclick: async () => { await save('clients', { id: c.id, archived: !c.archived }); render(); } }))),
+        h('button', { class: 'btn btn--ghost btn--small', text: c.archived ? 'Вернуть из архива' : 'В архив', onclick: async () => { await save('clients', { id: c.id, archived: !c.archived }); render(); } }),
+        h('button', { class: 'btn btn--ghost btn--danger btn--small', text: 'Удалить', onclick: () => deleteClient(c) }))),
     h('div', { class: 'client__meta' },
       chip(formatOf(c).label + (selfLogs(c) ? ', отмечает сам' : ''), 'muted'),
       st.started && !st.finished ? chip(`Неделя ${st.week} из ${WEEKS}, МЦ${st.meso}`) : null,
@@ -1993,14 +1994,17 @@ function tabProfile(c) {
     h('textarea', { class: 'textarea', 'aria-labelledby': 'notes-h', 'aria-describedby': 'notes-hint', placeholder: 'Например: травмы, предпочтения, договорённости', onchange: (e) => up({ notes: e.target.value }) }, c.notes || ''),
     h('div', { class: 'next-step' },
       h('p', { class: 'muted', text: rowsOf(c).length ? 'Анкета готова? Проверь, учитывает ли программа ограничения.' : 'Следующий шаг: программа. ИИ учтёт анкету, FMS и ограничения.' }),
-      h('button', { class: 'btn btn--primary', text: rowsOf(c).length ? 'Открыть программу' : 'Составить программу', onclick: () => { S.tab[c.id] = 'program'; render(); scrollTo(0, 0); } })),
-    h('div', { class: 'section' }, h('span'), h('button', { class: 'btn btn--ghost btn--danger btn--small', text: 'Удалить клиента', onclick: async () => {
-      if (!await confirmDialog({ title: `Удалить клиента «${c.name}»?`, text: `Удалятся программа, все тренировки и замеры. Это нельзя отменить. Если работа просто закончена, лучше отправь клиента в архив.`, verb: 'Удалить клиента' })) return;
-      await remove('clients', c.id);
-      S.data.plan_rows = S.data.plan_rows.filter((r) => r.client_id !== c.id);
-      S.data.logs = S.data.logs.filter((l) => l.client_id !== c.id);
-      go('#/');
-    } })));
+      h('button', { class: 'btn btn--primary', text: rowsOf(c).length ? 'Открыть программу' : 'Составить программу', onclick: () => { S.tab[c.id] = 'program'; render(); scrollTo(0, 0); } })));
+}
+
+// Удаление клиента навсегда: в базе вместе с ним каскадом удаляются программа, тренировки и замеры.
+async function deleteClient(c) {
+  if (!await confirmDialog({ title: `Удалить клиента «${c.name}»?`, text: 'Удалятся анкета, программа, все тренировки и замеры. Это нельзя отменить. Если работа просто закончена, лучше отправь клиента в архив.', verb: 'Удалить клиента' })) return;
+  try { await remove('clients', c.id); } catch (e) { showError(e); return; }
+  for (const t of ['plan_rows', 'logs', 'measurements']) if (S.data[t]) S.data[t] = S.data[t].filter((x) => x.client_id !== c.id);
+  delete S.tab[c.id];
+  go('#/');
+  toast(`Клиент «${c.name}» удалён`);
 }
 
 // ---------- Библиотека ----------
