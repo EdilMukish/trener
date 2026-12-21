@@ -8,7 +8,7 @@ import {
 import { demoApi } from './demo.js';
 import { NAMES_EN } from './names-en.js';
 
-const APP_VERSION = 'v16'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v17'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -340,57 +340,108 @@ function spring(from, to, velocity, { response = 0.3, damping = 1 } = {}, onUpda
 const project = (v, rate = 0.998) => (v / 1000) * rate / (1 - rate);           // куда долетит бросок
 const rubberband = (o, dim, c = 0.55) => (o * dim * c) / (dim + c * Math.abs(o)); // мягкая граница
 
+// Пока открыта шторка, страница под ней не прокручивается (iOS Safari иначе листает фон).
+let sheetLocks = 0, lockedY = 0;
+function lockPage() {
+  if (sheetLocks++) return;
+  lockedY = window.scrollY;
+  Object.assign(document.body.style, { position: 'fixed', top: `-${lockedY}px`, left: '0', right: '0', width: '100%' });
+}
+function unlockPage() {
+  if (sheetLocks === 0 || --sheetLocks) return;
+  Object.assign(document.body.style, { position: '', top: '', left: '', right: '', width: '' });
+  window.scrollTo(0, lockedY);
+}
+
 function sheet(title, body, actions) {
   const wrap = h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': title });
   const box = h('div', { class: 'sheet__box' }, h('div', { class: 'sheet__grab', 'aria-hidden': 'true' }, h('i')), h('h2', { class: 'h2', text: title }), body, h('div', { class: 'row' }, h('span', { class: 'spacer' }), actions(wrap)));
   const nativeRemove = wrap.remove.bind(wrap);
-  let closing = false, stop = null;
+  let closing = false, stop = null, gone = false;
+  const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const finish = () => { if (gone) return; gone = true; nativeRemove(); unlockPage(); };
 
   // Закрытие симметрично открытию: уезжает туда же, откуда выехала.
   wrap.remove = () => {
     if (closing) return; closing = true;
     stop?.();
-    if (!wrap.isConnected) return;
+    if (!wrap.isConnected) return finish();
     box.style.transition = ''; box.style.transform = ''; wrap.style.background = '';
     wrap.classList.add('is-closing');
-    setTimeout(nativeRemove, matchMedia('(prefers-reduced-motion: reduce)').matches ? 200 : 320);
+    setTimeout(finish, reduced() ? 200 : 320);
   };
   wrap.addEventListener('click', (e) => { if (e.target === wrap) wrap.remove(); });
   wrap.addEventListener('keydown', (e) => { if (e.key === 'Escape') wrap.remove(); });
+  // Касание затемнённого фона не должно листать страницу.
+  wrap.addEventListener('touchmove', (e) => { if (!box.contains(e.target)) e.preventDefault(); }, { passive: false });
 
   // Свайп вниз: 1:1 за пальцем, на отпускании — бросок с инерцией и передачей скорости.
   const grab = box.firstChild;
   let y0 = 0, dy = 0, hist = [];
   const paint = (y) => { dy = y; box.style.transform = `translateY(${y}px)`; wrap.style.background = `rgba(22,24,29,${0.35 * Math.max(0, 1 - y / box.offsetHeight)})`; };
-  grab.addEventListener('pointerdown', (e) => {
-    if (closing) return;
-    stop?.(); grab.setPointerCapture(e.pointerId);
-    box.style.transition = 'none';
-    y0 = e.clientY - dy; hist = [[e.timeStamp, e.clientY]];
-  });
-  grab.addEventListener('pointermove', (e) => {
-    if (!grab.hasPointerCapture(e.pointerId)) return;
-    const raw = e.clientY - y0;
+  const begin = (y, t) => { stop?.(); box.style.transition = 'none'; y0 = y - dy; hist = [[t, y]]; };
+  const move = (y, t) => {
+    const raw = y - y0;
     paint(raw < 0 ? rubberband(raw, box.offsetHeight) : raw);
-    hist.push([e.timeStamp, e.clientY]); if (hist.length > 6) hist.shift();
-  });
-  const release = (e) => {
-    if (!grab.hasPointerCapture(e.pointerId)) return;
-    grab.releasePointerCapture(e.pointerId);
+    hist.push([t, y]); if (hist.length > 6) hist.shift();
+  };
+  const settle = () => { box.style.transition = ''; box.style.transform = ''; wrap.style.background = ''; dy = 0; };
+  const end = () => {
     const [t1, p1] = hist[0], [t2, p2] = hist[hist.length - 1];
     const v = t2 > t1 ? (p2 - p1) / (t2 - t1) * 1000 : 0;           // px/с
     const H = box.offsetHeight;
-    if (dy + project(v) > H * 0.4) {                                   // решаем по проекции, не по точке отпускания
-      stop = spring(dy, H, v, { response: 0.3, damping: 1 }, paint, () => { closing = true; nativeRemove(); });
-      wrap.style.pointerEvents = 'none';
-    } else {
-      stop = spring(dy, 0, v, { response: 0.3, damping: 0.8 }, paint, () => { box.style.transition = ''; box.style.transform = ''; wrap.style.background = ''; dy = 0; });
-    }
+    if (dy + project(v) > H * 0.4 || (v > 900 && dy > 24)) {          // решаем по проекции, не по точке отпускания
+      closing = true; wrap.style.pointerEvents = 'none';
+      if (reduced()) { settle(); wrap.classList.add('is-closing'); setTimeout(finish, 200); return; }
+      stop = spring(dy, H, Math.max(v, 0), { response: 0.3, damping: 1 }, paint, finish);
+    } else if (reduced()) settle();
+    else stop = spring(dy, 0, v, { response: 0.3, damping: 0.8 }, paint, settle);
   };
+
+  // Ручка сверху: мышь и палец.
+  grab.addEventListener('pointerdown', (e) => {
+    if (closing || e.pointerType === 'touch') return;
+    grab.setPointerCapture(e.pointerId); begin(e.clientY, e.timeStamp);
+  });
+  grab.addEventListener('pointermove', (e) => { if (grab.hasPointerCapture(e.pointerId)) move(e.clientY, e.timeStamp); });
+  const release = (e) => { if (!grab.hasPointerCapture(e.pointerId)) return; grab.releasePointerCapture(e.pointerId); end(); };
   grab.addEventListener('pointerup', release);
   grab.addEventListener('pointercancel', release);
 
+  // Палец по всей шторке: тянем вниз, только когда содержимое прокручено до самого верха.
+  let touch = null; // { id, y, x, mode: 'wait' | 'drag' | 'scroll' }
+  box.addEventListener('touchstart', (e) => {
+    if (closing || e.touches.length > 1) { touch = null; return; }
+    const t = e.touches[0];
+    const fromGrab = grab.contains(e.target);
+    touch = { id: t.identifier, y: t.clientY, x: t.clientX, mode: fromGrab ? 'drag' : 'wait', top: box.scrollTop <= 0 };
+    if (fromGrab) begin(t.clientY, e.timeStamp);
+  }, { passive: true });
+  box.addEventListener('touchmove', (e) => {
+    if (!touch) return;
+    const t = [...e.changedTouches].find((x) => x.identifier === touch.id);
+    if (!t) return;
+    if (touch.mode === 'wait') {
+      const ddy = t.clientY - touch.y, ddx = t.clientX - touch.x;
+      if (!ddy && !ddx) return;
+      // Решаем на первом же движении: потом iOS уже не даст отменить свою прокрутку.
+      if (e.cancelable && ddy > 0 && ddy >= Math.abs(ddx) && touch.top && box.scrollTop <= 0 && !e.target.closest?.('input[type=range], textarea')) {
+        touch.mode = 'drag'; begin(t.clientY, e.timeStamp);
+      } else { touch.mode = 'scroll'; return; }
+    }
+    if (touch.mode === 'drag') { e.preventDefault(); move(t.clientY, e.timeStamp); }
+  }, { passive: false });
+  const touchEnd = (e) => {
+    if (!touch) return;
+    if (![...e.changedTouches].some((x) => x.identifier === touch.id)) return;
+    const wasDrag = touch.mode === 'drag'; touch = null;
+    if (wasDrag) end();
+  };
+  box.addEventListener('touchend', touchEnd);
+  box.addEventListener('touchcancel', touchEnd);
+
   wrap.append(box);
+  lockPage();
   document.body.append(wrap);
   // Шторка выезжает снизу: фокус на поле в этот момент прокручивал её до конца.
   // Открываем всегда сверху, а клавиатуру на телефоне сами не поднимаем.

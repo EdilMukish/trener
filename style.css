@@ -269,9 +269,9 @@ input.input[type="date"]::-webkit-date-and-time-value { text-align: left; margin
 .check input { accent-color: var(--blue); width: 18px; height: 18px; }
 
 /* ---------- Окно ---------- */
-.sheet { position: fixed; inset: 0; z-index: 50; display: grid; place-items: end center; background: rgba(22, 24, 29, .35); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); transition: background-color 300ms ease, backdrop-filter 300ms ease, -webkit-backdrop-filter 300ms ease; }
+.sheet { position: fixed; inset: 0; z-index: 50; overscroll-behavior: contain; display: grid; place-items: end center; background: rgba(22, 24, 29, .35); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); transition: background-color 300ms ease, backdrop-filter 300ms ease, -webkit-backdrop-filter 300ms ease; }
 @starting-style { .sheet { background-color: rgba(22, 24, 29, 0); -webkit-backdrop-filter: blur(0); backdrop-filter: blur(0); } }
-.sheet__box { width: 100%; max-width: 540px; max-height: 92dvh; overflow: auto; background: var(--ground); padding: 22px 18px calc(var(--safe-bottom) + 18px); border-radius: 22px 22px 0 0; display: grid; gap: 14px; box-shadow: 0 -8px 30px rgba(22,24,29,.15); transition: transform 380ms var(--ease-drawer), opacity 200ms ease; }
+.sheet__box { width: 100%; max-width: 540px; max-height: 92dvh; overflow: auto; background: var(--ground); padding: 22px 18px calc(var(--safe-bottom) + 18px); border-radius: 22px 22px 0 0; display: grid; gap: 14px; box-shadow: 0 -8px 30px rgba(22,24,29,.15); transition: transform 380ms var(--ease-drawer), opacity 200ms ease; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 @starting-style { .sheet__box { transform: translateY(100%); } }
 @media (min-width: 700px) { @starting-style { .sheet__box { transform: scale(0.96); opacity: 0; } } }
 @media (min-width: 700px) { .sheet { place-items: center; } .sheet__box { border-radius: 22px; } }
