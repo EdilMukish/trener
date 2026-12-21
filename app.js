@@ -7,7 +7,7 @@ import {
 } from './logic.js';
 import { demoApi } from './demo.js';
 
-const APP_VERSION = 'v11'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v12'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 

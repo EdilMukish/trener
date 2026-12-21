@@ -85,6 +85,10 @@ input, textarea { caret-color: var(--blue); }
   border: 1px solid var(--line-strong); border-radius: var(--radius-s); outline: none;
   transition: border-color .15s, box-shadow .15s;
 }
+/* iOS Safari: поле даты не вылезает за край */
+input.input[type="date"] { -webkit-appearance: none; appearance: none; min-width: 0; max-width: 100%; display: block; text-align: left; }
+input.input[type="date"]::-webkit-date-and-time-value { text-align: left; margin: 0; }
+.field, .grid2 > * { min-width: 0; }
 .input::placeholder, .textarea::placeholder { color: #7b808a; }
 .input:focus, .select:focus, .textarea:focus { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-soft); }
 .textarea { min-height: 80px; resize: vertical; }
