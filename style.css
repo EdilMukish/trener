@@ -158,8 +158,8 @@ input.input[type="date"]::-webkit-date-and-time-value { text-align: left; margin
 .chip--info { background: var(--info-soft); color: var(--info); }
 .meta { font-size: 13px; font-weight: 500; color: var(--muted); white-space: nowrap; display: inline-flex; align-items: center; }
 .meta--strong { color: var(--ink); font-weight: 600; }
-/* точка-разделитель висит в конце строки, а не переносится в начало следующей */
-.meta:has(+ .meta)::after { content: '·'; margin-left: 6px; color: var(--muted); font-weight: 500; }
+/* подписи разделяет воздух, без точек */
+.meta:has(+ .meta) { margin-right: 8px; }
 
 /* Дорожка из 12 недель: пройдено, сейчас, разгрузка, впереди */
 .lane { display: grid; grid-template-columns: repeat(12, 1fr); gap: 3px; margin-top: 14px; }
