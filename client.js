@@ -42,7 +42,7 @@ async function load() {
   try {
     const r = await fetch(`/api/share?k=${encodeURIComponent(token)}`, { cache: 'no-store' });
     const data = await r.json();
-    if (!r.ok) return fail(data.error || 'Не получилось открыть программу');
+    if (!r.ok) return fail(r.status >= 500 ? 'Сервер сейчас не отвечает. Обновите страницу через минуту.' : (data.error || 'Обновите страницу через минуту.'));
     S.data = data;
     render();
   } catch {
@@ -93,12 +93,43 @@ function draftAgo(at) {
 const cKey = () => `trainee.cdraft.${token}.${isoDate(new Date())}`;
 const cKeep = () => draftPut(cKey(), S.drafts);
 
+// ---------- Клавиатура ----------
+// После перерисовки фокус остаётся на «той же» кнопке, а не улетает в начало страницы.
+const sigOf = (x) => [x.tagName, x.id, x.getAttribute('aria-label') || '', x.getAttribute('role') || '', (x.textContent || '').trim().slice(0, 60), String(x.className).replace(/\bis-\S+/g, '').trim()].join('|');
+function focusKey(root) {
+  const el = document.activeElement;
+  if (!el || !root.contains(el)) return null;
+  const same = [...root.querySelectorAll(el.tagName)].filter((x) => sigOf(x) === sigOf(el));
+  return { tag: el.tagName, sig: sigOf(el), i: same.indexOf(el) };
+}
+function restoreFocus(root, k) {
+  if (!k || (document.activeElement && document.activeElement !== document.body && root.contains(document.activeElement))) return;
+  const same = [...root.querySelectorAll(k.tag)].filter((x) => sigOf(x) === k.sig);
+  (same[k.i] || same[0])?.focus({ preventScroll: true });
+}
+// Вкладки: стрелки влево/вправо, Home/End; в порядке Tab только выбранная.
+function tabKeys(nav) {
+  const tabs = [...nav.querySelectorAll('[role=tab]')];
+  tabs.forEach((t) => { const on = t.classList.contains('is-active'); t.setAttribute('aria-selected', String(on)); t.tabIndex = on ? 0 : -1; });
+  nav.addEventListener('keydown', (e) => {
+    const i = tabs.indexOf(document.activeElement);
+    if (i < 0) return;
+    const j = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+    if (j === undefined) return;
+    e.preventDefault();
+    const t = tabs[(j + tabs.length) % tabs.length];
+    t.focus(); t.click();
+  });
+  return nav;
+}
+
 function render() {
   const { client: c, scheme, rows, warmups } = S.data;
   const now = new Date();
   const wi = weekInfo(c.start_date, now);
-  const tabs = h('nav', { class: 'tabs', role: 'tablist' },
-    [['today', 'Сегодня'], ['week', 'Неделя']].map(([id, t]) => h('button', { class: `tab${S.tab === id ? ' is-active' : ''}`, role: 'tab', text: t, onclick: () => { S.tab = id; render(); } })));
+  const tabs = tabKeys(h('nav', { class: 'tabs', role: 'tablist', 'aria-label': 'Программа' },
+    [['today', 'Сегодня'], ['week', 'Неделя']].map(([id, t]) => h('button', { class: `tab${S.tab === id ? ' is-active' : ''}`, role: 'tab', text: t, onclick: () => { S.tab = id; render(); } }))));
+  const fk = focusKey(root);
 
   let body;
   if (!c.start_date || !rows.length) body = h('div', { class: 'empty', text: 'Тренер ещё готовит вашу программу. Загляните позже.' });
@@ -112,6 +143,7 @@ function render() {
     h('h1', { class: 'cl__hello', text: `Привет, ${c.first_name}` }),
     c.start_date ? weekLane(c, scheme, wi) : null,
     tabs, body].filter(Boolean));
+  restoreFocus(root, fk);
 }
 
 // Дорожка из 12 недель: пройденные, текущая и разгрузочные.
@@ -145,7 +177,7 @@ function logFields(r, p, logWeek, c, scheme) {
   return h('div', { style: 'margin-top:12px;display:grid;gap:8px' },
     prev ? h('div', { class: 'small muted num', text: `Прошлый раз ${fmtDay(prev.date)}: ${fmtWeight(prev.weight)} × ${prev.reps ?? '—'}, запас ${prev.rir ?? '—'}` }) : null,
     h('div', { class: 'lrow__inputs' }, box('weight', 'Вес, кг', p.weight ?? ''), box('reps', 'Повторы', targetReps(p.reps) ?? ''), box('rir', 'Запас'), box('pain', 'Боль 0–10')),
-    h('input', { class: 'input', value: d.comment, placeholder: 'Как прошло (по желанию)', oninput: (e) => { d.comment = e.target.value; cKeep(); } }),
+    h('label', {}, h('span', { class: 'prow__lbl', text: 'Как прошло, по желанию' }), h('input', { class: 'input', value: d.comment, placeholder: 'Например: легко, колено не болело', oninput: (e) => { d.comment = e.target.value; cKeep(); } })),
     hintEl);
 }
 
@@ -162,9 +194,12 @@ async function saveLogs(list, logWeek, btn) {
     return flash(btn, `Сохранено: ${rows.length}. В демо результаты не уходят тренеру.`, true);
   }
   try {
-    const r = await fetch('/api/share', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ k: token, date: isoDate(new Date()), week: logWeek, rows }) });
-    const data = await r.json();
-    if (!r.ok) throw new Error(data.error || 'Не сохранилось');
+    let r;
+    try {
+      r = await fetch('/api/share', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ k: token, date: isoDate(new Date()), week: logWeek, rows }) });
+    } catch { throw new Error('Нет связи, результаты пока не отправлены. Они сохранены на телефоне: нажмите ещё раз, когда появится интернет.'); }
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(r.status >= 500 || !data.error ? 'Результаты не отправились. Они сохранены на телефоне: попробуйте ещё раз через минуту.' : data.error);
     for (const l of data.logs) {
       S.data.logs = (S.data.logs || []).filter((x) => !(x.plan_row_id === l.plan_row_id && x.date === l.date));
       S.data.logs.unshift(l);

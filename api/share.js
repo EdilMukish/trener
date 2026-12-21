@@ -7,7 +7,7 @@ const UUID = /^[0-9a-f-]{36}$/i;
 const SELF = ['home', 'remote'];
 
 async function clientByToken(k) {
-  if (!/^[A-Za-z0-9_-]{16,64}$/.test(k)) throw new HttpError(404, 'Ссылка не найдена');
+  if (!/^[A-Za-z0-9_-]{16,64}$/.test(k)) throw new HttpError(404, 'Ссылка не найдена или больше не работает. Попросите у тренера новую.');
   const found = await sb(`clients?share_token=eq.${k}&archived=is.false&select=id,name,format,equipment,start_date,scheme_id,meso,weeks,places,unload_factor,unload_minus_sets`);
   if (!found[0]) throw new HttpError(404, 'Ссылка не найдена или больше не работает. Попросите у тренера новую.');
   return found[0];
@@ -20,7 +20,7 @@ function isoDaysAgo(n) {
 function num(v, min, max) {
   if (v === '' || v === null || v === undefined) return null;
   const n = Number(String(v).replace(',', '.'));
-  if (!Number.isFinite(n) || n < min || n > max) throw new HttpError(400, 'Проверьте числа: вес, повторы, запас и боль');
+  if (!Number.isFinite(n) || n < min || n > max) throw new HttpError(400, 'Похоже на опечатку в числах. Проверьте вес, повторы, запас и боль.');
   return n;
 }
 
@@ -31,21 +31,21 @@ export default async function handler(req, res) {
     if (req.method === 'POST') {
       const body = await readBody(req);
       const c = await clientByToken(String(body.k || ''));
-      if (!SELF.includes(c.format)) throw new HttpError(403, 'Результаты записывает тренер на тренировке');
+      if (!SELF.includes(c.format)) throw new HttpError(403, 'Результаты записывает тренер на тренировке. Если тренируетесь сами, напишите ему.');
       const items = Array.isArray(body.rows) ? body.rows.slice(0, 20) : [];
       if (!items.length) throw new HttpError(400, 'Нечего сохранять');
       const date = String(body.date || '');
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < isoDaysAgo(8) || date > isoDaysAgo(-2)) throw new HttpError(400, 'Дату можно выбрать только за последнюю неделю');
       const week = num(body.week, 1, 12);
-      if (!week) throw new HttpError(400, 'Неверная неделя');
+      if (!week) throw new HttpError(400, 'Тренер обновил программу. Обновите страницу, введённое сохранится.');
       const ids = items.map((r) => r.plan_row_id).filter((id) => UUID.test(String(id)));
-      if (ids.length !== items.length) throw new HttpError(400, 'Неверное упражнение');
+      if (ids.length !== items.length) throw new HttpError(400, 'Тренер обновил программу. Обновите страницу, введённое сохранится.');
       const own = await sb(`plan_rows?client_id=eq.${c.id}&id=in.(${ids.join(',')})&select=id,name,workout`);
       const byId = Object.fromEntries(own.map((r) => [r.id, r]));
       const out = [];
       for (const it of items) {
         const row = byId[it.plan_row_id];
-        if (!row) throw new HttpError(400, 'Это упражнение не из вашей программы');
+        if (!row) throw new HttpError(400, 'Тренер обновил программу. Обновите страницу, введённое сохранится.');
         const data = {
           client_id: c.id, plan_row_id: row.id, name: row.name, workout: row.workout, week, date,
           weight: num(it.weight, 0, 500), reps: num(it.reps, 0, 500), rir: num(it.rir, 0, 10), pain: num(it.pain, 0, 10),

@@ -19,12 +19,13 @@
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
+  <a class="skip" href="#app">Перейти к содержимому</a>
   <section id="lock" class="lock" hidden>
-    <form id="lockForm" class="lock__inner" autocomplete="off">
+    <form id="lockForm" class="lock__inner">
       <div class="mark mark--xl"><span class="mark__lanes" aria-hidden="true"><i></i><i></i><i></i></span>trainee</div>
       <p class="lock__sub">Вход для тренера: клиенты, программы и прогресс</p>
       <label class="field"><span>Пароль</span>
-        <input id="pw" class="input" type="password" enterkeyhint="go" required>
+        <input id="pw" class="input" type="password" autocomplete="current-password" enterkeyhint="go" required>
       </label>
       <p id="lockError" class="error" hidden></p>
       <button class="btn btn--primary" type="submit">Войти</button>
@@ -34,7 +35,7 @@
     </form>
   </section>
 
-  <main id="app" class="app" hidden></main>
+  <main id="app" tabindex="-1" class="app" hidden></main>
   <div id="toast" class="toast" hidden></div>
 
   <script type="module" src="/app.js"></script>

@@ -3,7 +3,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-export const VERSION = 'v25'; // менять вместе с APP_VERSION в app.js
+export const VERSION = 'v26'; // менять вместе с APP_VERSION в app.js
 
 export function send(res, status, data) {
   res.statusCode = status;
@@ -29,7 +29,7 @@ export class HttpError extends Error {
 export function checkPassword(req) {
   const expected = Buffer.from(need('APP_PASSWORD'));
   const got = Buffer.from(String(req.headers['x-app-password'] || '').trim());
-  if (got.length !== expected.length || !timingSafeEqual(got, expected)) throw new HttpError(401, 'Неверный пароль');
+  if (got.length !== expected.length || !timingSafeEqual(got, expected)) throw new HttpError(401, 'Пароль не подошёл. Проверь раскладку и введи ещё раз.');
 }
 
 export async function readBody(req) {
