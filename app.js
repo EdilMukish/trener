@@ -8,7 +8,7 @@ import {
 import { demoApi } from './demo.js';
 import { nameEn, nameRu, youtubeSearch } from './names-en.js';
 
-const APP_VERSION = 'v32'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v33'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -960,7 +960,7 @@ function nextMonday() {
 }
 
 // ---------- Клиент ----------
-const TABS = [['profile', 'Анкета'], ['program', 'Программа'], ['log', 'Тренировка'], ['progress', 'Прогресс'], ['ai', 'Помощник']];
+const TABS = [['profile', 'Анкета'], ['program', 'Программа'], ['log', 'Журнал'], ['progress', 'Прогресс'], ['ai', 'Помощник']];
 
 // Путь работы с клиентом: анкета → программа → отправка → мониторинг ↔ правки.
 // Первые три шага делаются один раз, дальше цикл до конца 12 недель.
@@ -988,17 +988,6 @@ function clientFlow(c, st) {
   return { steps, cur, anketa, rows, sent };
 }
 
-function flowBar(c, flow) {
-  const { steps, cur } = flow;
-  return h('nav', { class: 'flow', 'aria-label': 'Путь работы с клиентом' },
-    h('ol', { class: 'flow__list' }, steps.map((x) => h('li', {},
-      h('button', { type: 'button', class: `flow__step${x.done ? ' is-done' : ''}${x === cur ? ' is-current' : ''}${x.warn ? ' is-warn' : ''}`,
-        'aria-current': x === cur ? 'step' : null, 'aria-label': `Шаг ${x.n}: ${x.name}. ${x.hint}`, 'data-tip': x.hint, onclick: x.go },
-        h('span', { class: 'flow__n', 'aria-hidden': 'true' }, x.done ? icon('check') : String(x.n)),
-        h('span', { class: 'flow__txt' }, h('span', { class: 'flow__name', text: x.name }), h('span', { class: 'flow__hint', text: x.hint })))))),
-    h('p', { class: 'flow__now', 'aria-hidden': 'true' }, h('b', { text: `Шаг ${cur.n} из 5. ${cur.name}.` }), ` ${cur.hint}`));
-}
-
 function viewClient(c) {
   const st = clientStatus(c, schemeOf(c), logsOf(c), today());
   const flow = clientFlow(c, st);
@@ -1022,7 +1011,7 @@ function viewClient(c) {
   const tabs = tabKeys(h('nav', { class: 'tabs', role: 'tablist', 'aria-label': 'Разделы клиента' }, TABS.map(([id, name]) =>
     h('button', { class: `tab${tab === id ? ' is-active' : ''}`, role: 'tab', text: name, onclick: () => { S.tab[c.id] = id; render(); } }))));
   const body = { log: tabLog, program: tabProgram, progress: tabProgress, profile: tabProfile, ai: tabChat }[tab](c);
-  return [topBar(h('button', { class: 'btn btn--ghost btn--small', onclick: () => go('#/lib'), text: 'Упражнения' }), refBook()), head, flowBar(c, flow), tabs, body];
+  return [topBar(h('button', { class: 'btn btn--ghost btn--small', onclick: () => go('#/lib'), text: 'Упражнения' }), refBook()), head, tabs, body];
 }
 
 async function shareSheet(c, btn) {
@@ -1081,7 +1070,7 @@ function draftAgo(at) {
   return m < 1 ? 'только что' : m < 60 ? `${m} мин назад` : m < 1440 ? `${Math.round(m / 60)} ч назад` : 'вчера или раньше';
 }
 
-// ---------- Вкладка «Тренировка»: запись результатов в зале ----------
+// ---------- Вкладка «Журнал»: запись результатов в зале ----------
 function tabLog(c) {
   const scheme = schemeOf(c);
   const rows = rowsOf(c);
@@ -1870,7 +1859,7 @@ function tabProfile(c) {
         field('Инвентарь дома', input(c.equipment, (v) => up({ equipment: v }), { placeholder: 'Гантели 2×8 кг, резинки, турник' }))),
       h('p', { class: 'muted small', style: 'margin:0', text: selfLogs(c)
         ? 'Дома и удалённо клиент сам отмечает результаты по своей ссылке. Новые тренировки по умолчанию идут как «Дом».'
-        : 'В зале результаты записываешь ты во вкладке «Тренировка».' }),
+        : 'В зале результаты записываешь ты во вкладке «Журнал».' }),
     ),
     h('div', { class: 'section' }, h('h2', { class: 'h2', text: 'Скрининг PAR-Q' }), chip(ps.text, ps.tone)),
     PARQ.map((q, i) => h('div', { class: 'q' }, h('span', { text: `${i + 1}. ${q}` }),
