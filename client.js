@@ -27,7 +27,10 @@ function h(tag, props, ...kids) {
   }
   return el;
 }
-const chip = (text, tone = '') => h('span', { class: `chip${tone ? ` chip--${tone}` : ''}`, text });
+const chip = (text, tone = '') => (!tone || tone === 'muted' || tone === 'strong'
+  // Обычная подпись — серый текст; пилюля только у статусов, где цвет что-то значит.
+  ? h('span', { class: `meta${tone === 'strong' ? ' meta--strong' : ''}`, text })
+  : h('span', { class: `chip chip--${tone}`, text }));
 
 async function load() {
   if (!token) return fail('Ссылка неполная. Попросите тренера прислать её ещё раз.');
@@ -172,7 +175,7 @@ function exerciseCard(r, week, c, scheme, logWeek) {
     r.block ? h('div', { class: 'ex-card__block', text: r.block }) : null,
     h('div', { class: 'ex-card__name', text: r.name }),
     h('div', { class: 'ex-card__plan' },
-      p.sets ? chip(`${p.sets} × ${p.reps || '—'}`) : (p.reps ? chip(p.reps) : null),
+      p.sets ? chip(`${p.sets} × ${p.reps || '—'}`, 'strong') : (p.reps ? chip(p.reps, 'strong') : null),
       p.weight !== null ? chip(fmtWeight(p.weight), 'good') : null,
       p.tempo ? chip(`темп ${p.tempo}`, 'muted') : null,
       p.rest ? chip(`отдых ${/\D/.test(p.rest) ? p.rest : `${p.rest} с`}`, 'muted') : null),

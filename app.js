@@ -8,7 +8,7 @@ import {
 import { demoApi } from './demo.js';
 import { nameEn, nameRu, youtubeSearch } from './names-en.js';
 
-const APP_VERSION = 'v21'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v22'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -90,7 +90,10 @@ function lane(c, st) {
   return h('div', {}, h('div', { class: 'lane', 'aria-label': st.started ? `Неделя ${Math.min(st.week, WEEKS)} из ${WEEKS}` : 'Программа ещё не началась' }, cells));
 }
 
-function chip(text, tone = '') { return h('span', { class: `chip${tone ? ` chip--${tone}` : ''}`, text }); }
+const chip = (text, tone = '') => (!tone || tone === 'muted' || tone === 'strong'
+  // Обычная подпись — серый текст; пилюля только у статусов, где цвет что-то значит.
+  ? h('span', { class: `meta${tone === 'strong' ? ' meta--strong' : ''}`, text })
+  : h('span', { class: `chip chip--${tone}`, text }));
 function field(label, input) { return h('label', { class: 'field' }, h('span', { text: label }), input); }
 function input(value, on, props = {}) {
   return h('input', { class: 'input', value: value ?? '', onchange: (e) => on(e.target.value), ...props });
