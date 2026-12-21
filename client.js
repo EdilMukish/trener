@@ -4,6 +4,7 @@ import {
   weekSchedule, rowsFor, workoutsWithRows, dayName, weekday, weekStart, placeOf, targetReps, weightHint,
 } from './logic.js';
 import { demoShare } from './demo.js';
+import { nameEn, nameRu, youtubeSearch } from './names-en.js';
 // iOS Safari включает :active только если на странице есть touchstart
 document.addEventListener('touchstart', () => {}, { passive: true });
 
@@ -157,6 +158,14 @@ function flash(btn, text, ok = false) {
   el.className = `flash hint hint--${ok ? 'good' : 'bad'}`;
 }
 
+// Кнопки поиска техники на YouTube: по-английски видео больше, по-русски понятнее.
+function techButtons(name) {
+  const en = nameEn(name), ru = nameRu(name);
+  if (!en && !ru) return null;
+  const link = (q, text, label) => h('a', { class: 'btn btn--small en-name__yt', href: youtubeSearch(q), target: '_blank', rel: 'noopener', text, 'aria-label': label });
+  return h('div', { class: 'yt-row' }, en ? link(en, 'YouTube EN', 'Техника на YouTube по-английски') : null, ru ? link(ru, 'YouTube RU', 'Техника на YouTube по-русски') : null);
+}
+
 function exerciseCard(r, week, c, scheme, logWeek) {
   const p = planFor(r, week, c, scheme);
   return h('div', { class: 'ex-card' },
@@ -169,6 +178,7 @@ function exerciseCard(r, week, c, scheme, logWeek) {
       p.rest ? chip(`отдых ${/\D/.test(p.rest) ? p.rest : `${p.rest} с`}`, 'muted') : null),
     r.note ? h('div', { class: 'ex-card__note', text: r.note }) : null,
     r.video && /^https?:\/\//.test(r.video) ? h('div', { style: 'margin-top:8px' }, h('a', { href: r.video, target: '_blank', rel: 'noopener noreferrer', text: 'Видео техники' })) : null,
+    techButtons(r.name),
     logWeek ? logFields(r, p, logWeek, c, scheme) : null);
 }
 

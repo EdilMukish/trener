@@ -309,6 +309,8 @@ input.input[type="date"]::-webkit-date-and-time-value { text-align: left; margin
 .ex-card__plan { display: flex; gap: 6px; flex-wrap: wrap; }
 .ex-card__note { font-size: 14px; color: var(--muted); margin-top: 10px; }
 .ex-card a { color: var(--blue); font-weight: 600; font-size: 14px; text-underline-offset: 3px; }
+.ex-card .yt-row { margin-top: 12px; }
+.ex-card a.en-name__yt { color: #c4302b; text-decoration: none; }
 .wu { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; padding: 11px 0; border-bottom: 1px solid var(--line); font-size: 14.5px; }
 .wu__note { grid-column: 1 / -1; font-size: 13px; color: var(--muted); }
 .note-box { background: var(--blue-soft); border-radius: var(--radius-s); padding: 12px 14px; margin: 12px 0; color: #17327a; }

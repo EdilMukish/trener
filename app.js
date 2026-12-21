@@ -6,9 +6,9 @@ import {
   placeOk, exerciseTrends, attendance, clientStatus, shortName, rowsFor, workoutsWithRows, daysBetween,
 } from './logic.js';
 import { demoApi } from './demo.js';
-import { NAMES_EN } from './names-en.js';
+import { nameEn, nameRu, youtubeSearch } from './names-en.js';
 
-const APP_VERSION = 'v17'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v18'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -1211,32 +1211,19 @@ function viewLibrary() {
   ];
 }
 
-// Английское название: из скобок в самом названии, иначе из встроенного словаря.
-function nameEn(name) {
-  const n = String(name || '').trim();
-  const inParens = [...n.matchAll(/\(([^()]*)\)/g)].map((m) => m[1].trim()).filter((t) => /[A-Za-z]/.test(t) && !/[А-Яа-яЁё]/.test(t));
-  return inParens.at(-1) || NAMES_EN[n] || '';
-}
-
-// Русское название без английской части в скобках: для поиска видео по-русски.
-function nameRu(name) {
-  return String(name || '').replace(/\s*\(([^()]*)\)/g, (m, t) => (/[A-Za-z]/.test(t) && !/[А-Яа-яЁё]/.test(t) ? '' : m)).replace(/\s+/g, ' ').trim();
-}
-
 function exerciseSheet(e) {
   const d = { ...e };
   const patterns = [...new Set(S.data.exercises.map((x) => x.pattern).filter(Boolean))];
   const enText = h('span', { class: 'en-name__text' });
   const enCopy = h('button', { class: 'icon', 'aria-label': 'Скопировать английское название', title: 'Скопировать', onclick: () => copyText(nameEn(d.name), 'Английское название скопировано') }, icon('copy'));
   const ytLink = (text, label) => h('a', { class: 'btn btn--small en-name__yt', target: '_blank', rel: 'noopener', text, 'aria-label': label });
-  const ytUrl = (q) => `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`;
   const enYt = ytLink('YouTube EN', 'Найти на YouTube по-английски');
   const ruYt = ytLink('YouTube RU', 'Найти на YouTube по-русски');
   const showEn = () => {
     const en = nameEn(d.name);
     const ru = nameRu(d.name);
-    enYt.href = ytUrl(en); enYt.hidden = !en;
-    ruYt.href = ytUrl(ru); ruYt.hidden = !ru;
+    enYt.href = youtubeSearch(en); enYt.hidden = !en;
+    ruYt.href = youtubeSearch(ru); ruYt.hidden = !ru;
     enText.textContent = en || 'Нет. Допиши его в скобках к названию, например (Air Squat)';
     enText.classList.toggle('is-empty', !en);
     enCopy.hidden = !en;
@@ -1254,7 +1241,6 @@ function exerciseSheet(e) {
     field('Прогрессия (сложнее)', input(d.progression, (v) => { d.progression = v; }, { list: 'exlist2' })),
     field('Флаг ограничения', select([['', 'Нет'], ...FLAGS], d.flag, (v) => { d.flag = v || null; })),
     enField,
-    field('Видео (ссылка)', input(d.video, (v) => { d.video = v; }, { type: 'url', placeholder: 'https://…' })),
     field('Заметки тренера', input(d.notes, (v) => { d.notes = v; })),
     h('datalist', { id: 'exlist2' }, S.data.exercises.map((x) => h('option', { value: x.name })))),
   (wrap) => [
@@ -1265,7 +1251,6 @@ function exerciseSheet(e) {
     h('button', { class: 'btn btn--ghost', onclick: () => wrap.remove(), text: 'Отмена' }),
     h('button', { class: 'btn btn--primary', text: 'Сохранить', onclick: async () => {
       if (!String(d.name || '').trim()) return toast('Впиши название', true);
-      if (d.video && !/^https?:\/\//.test(d.video)) return toast('Ссылка на видео должна начинаться с https://', true);
       await save('exercises', { ...d, name: d.name.trim(), ord: d.ord ?? S.data.exercises.length });
       wrap.remove(); render();
     } }),

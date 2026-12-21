@@ -155,3 +155,17 @@ export const NAMES_EN = {
 "Глубокий присед с удержанием": "Deep Squat Hold",
 "Прокатка на ролле (МФР)": "Foam Rolling"
 };
+
+// Английское название: из скобок в самом названии, иначе из встроенного словаря.
+export function nameEn(name) {
+  const n = String(name || '').trim();
+  const inParens = [...n.matchAll(/\(([^()]*)\)/g)].map((m) => m[1].trim()).filter((t) => /[A-Za-z]/.test(t) && !/[А-Яа-яЁё]/.test(t));
+  return inParens.at(-1) || NAMES_EN[n] || '';
+}
+
+// Русское название без английской части в скобках: для поиска видео по-русски.
+export function nameRu(name) {
+  return String(name || '').replace(/\s*\(([^()]*)\)/g, (m, t) => (/[A-Za-z]/.test(t) && !/[А-Яа-яЁё]/.test(t) ? '' : m)).replace(/\s+/g, ' ').trim();
+}
+
+export const youtubeSearch = (q) => `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`;
