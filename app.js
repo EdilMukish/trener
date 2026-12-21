@@ -8,7 +8,7 @@ import {
 import { demoApi } from './demo.js';
 import { nameEn, nameRu, youtubeSearch } from './names-en.js';
 
-const APP_VERSION = 'v19'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v20'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -93,6 +93,25 @@ function field(label, input) { return h('label', { class: 'field' }, h('span', {
 function input(value, on, props = {}) {
   return h('input', { class: 'input', value: value ?? '', onchange: (e) => on(e.target.value), ...props });
 }
+// Выбор из готовых вариантов; своё значение — только через «Другое…».
+// options: ['8–12', ['90', '90 с']]; empty — подпись пустого варианта (например, значение по схеме).
+function pick(options, value, on, { empty = '—', label, cls = '', custom = true } = {}) {
+  const norm = options.map((o) => (Array.isArray(o) ? o : [String(o), String(o)]));
+  const cur = value === null || value === undefined ? '' : String(value);
+  if (cur && !norm.some(([v]) => v === cur)) norm.push([cur, cur]);
+  const el = h('select', { class: `select ${cls}`, 'aria-label': label },
+    h('option', { value: '', text: empty, selected: cur === '' }),
+    norm.map(([v, t]) => h('option', { value: v, text: t, selected: v === cur })),
+    custom ? h('option', { value: '__other', text: 'Другое…' }) : null);
+  el.addEventListener('change', () => {
+    if (el.value !== '__other') return on(el.value);
+    const v = prompt(label ? `${label}: своё значение` : 'Своё значение', cur);
+    if (v === null || !v.trim()) { el.value = cur; return; }
+    on(v.trim());
+  });
+  return el;
+}
+
 function select(options, value, on, props = {}) {
   return h('select', { class: `select ${props.class || ''}`, onchange: (e) => on(e.target.value), 'aria-label': props.label },
     options.map((o) => {
@@ -645,6 +664,76 @@ async function swapExercise(r, name) {
 }
 
 // ---------- Вкладка «Программа» ----------
+// Паттерны движения из библиотеки, в привычном порядке.
+const PATTERNS = ['Колено-доминантное', 'Тазово-доминантное', 'Горизонтальный жим', 'Горизонтальная тяга', 'Вертикальный жим', 'Вертикальная тяга', 'Кор', 'Изоляция', 'Коррекция (плечевой пояс)', 'Кондиция (HIIT)', 'Мобильность'];
+const allPatterns = () => [...new Set([...PATTERNS, ...S.data.exercises.map((e) => e.pattern).filter(Boolean)])];
+
+// Типы программ: какие тренировки и с какими паттернами создаются сразу.
+const UPPER = ['Горизонтальный жим', 'Горизонтальная тяга', 'Вертикальный жим', 'Вертикальная тяга', 'Изоляция', 'Коррекция (плечевой пояс)'];
+const LOWER = ['Колено-доминантное', 'Тазово-доминантное', 'Колено-доминантное', 'Тазово-доминантное', 'Кор', 'Кор'];
+const FULL = ['Колено-доминантное', 'Тазово-доминантное', 'Горизонтальный жим', 'Горизонтальная тяга', 'Вертикальный жим', 'Вертикальная тяга', 'Кор'];
+const PUSH = ['Горизонтальный жим', 'Вертикальный жим', 'Горизонтальный жим', 'Изоляция', 'Кор'];
+const PULL = ['Вертикальная тяга', 'Горизонтальная тяга', 'Горизонтальная тяга', 'Коррекция (плечевой пояс)', 'Изоляция'];
+const LEGS = ['Колено-доминантное', 'Тазово-доминантное', 'Колено-доминантное', 'Тазово-доминантное', 'Кор'];
+const SPLITS = [
+  { id: 'full', name: 'Full body', per: 3, days: [FULL, FULL, FULL, FULL] },
+  { id: 'upper_lower', name: 'Верх / низ', per: 4, days: [UPPER, LOWER, UPPER, LOWER] },
+  { id: 'ppl', name: 'Жим / тяга / ноги', per: 3, days: [PUSH, PULL, LEGS, PUSH] },
+  { id: 'other', name: 'Другое (без шаблона)', per: null, days: [] },
+];
+const DAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+const parseDayList = (str) => DAYS.filter((d) => String(str || '').toLowerCase().split(/[\/,;\s]+/).some((p) => p.slice(0, 2) === d.toLowerCase()));
+
+// Паттерн строки: выбранный тренером, иначе паттерн упражнения из библиотеки.
+const rowPattern = (c, r) => (c.meso || [])[r.meso - 1]?.row_patterns?.[r.id] || exOf(r)?.pattern || '';
+const PICK_NAME = 'Выбери упражнение';
+
+// Клиент после последнего сохранения: объект в замыкании мог устареть.
+const fresh = (c) => byId(S.data.clients, c.id) || c;
+async function saveMesoPatch(c, m, patch) {
+  c = fresh(c);
+  const meso = [0, 1, 2].map((i) => ({ ...((c.meso || [])[i] || {}) }));
+  Object.assign(meso[m - 1], patch);
+  await save('clients', { id: c.id, meso });
+}
+async function setRowPattern(c, r, pattern) {
+  c = fresh(c);
+  const rp = { ...((c.meso || [])[r.meso - 1]?.row_patterns || {}) };
+  if (pattern) rp[r.id] = pattern; else delete rp[r.id];
+  await saveMesoPatch(c, r.meso, { row_patterns: rp });
+}
+
+// Тип программы: сохраняем и заполняем пустые тренировки строками с готовыми паттернами.
+async function applySplit(c, m, id) {
+  const sp = SPLITS.find((x) => x.id === id);
+  const own = (c.meso || [])[m - 1] || {};
+  const per = Number(own.per_week) || sp?.per || 0;
+  await saveMesoPatch(c, m, { split: id || null, ...(sp?.per && !own.per_week ? { per_week: sp.per } : {}) });
+  if (!sp || !sp.days.length) return render();
+  const rows = rowsOf(c);
+  const targets = WORKOUTS.slice(0, Math.min(per || sp.per, 4)).filter((w) => !rowsFor(rows, m, w).length);
+  if (!targets.length) { toast('Тренировки уже заполнены, шаблон добавлю только в пустые'); return render(); }
+  const meta = SCHEME_REPS(c, m);
+  const plan = [];
+  for (const w of targets) {
+    const list = sp.days[WORKOUTS.indexOf(w)] || sp.days[0];
+    list.forEach((pattern, i) => plan.push({ w, pattern, row: { client_id: c.id, meso: m, workout: w, block: `${String.fromCharCode(65 + Math.floor(i / 2))}${(i % 2) + 1}`, ord: i, name: PICK_NAME, sets: 3, reps: meta.reps, rest: meta.rest, loads: [null, null, null, null] } }));
+  }
+  const { rows: out } = await api('saveMany', { table: 'plan_rows', rows: plan.map((x) => x.row) });
+  S.data.plan_rows.push(...out);
+  const rp = { ...(((fresh(c).meso || [])[m - 1] || {}).row_patterns || {}) };
+  out.forEach((r, i) => { rp[r.id] = plan[i].pattern; });
+  await saveMesoPatch(c, m, { row_patterns: rp });
+  toast(`Добавлено строк: ${out.length}. Паттерны выбраны, осталось выбрать упражнения`);
+  render();
+}
+// Повторы и отдых по умолчанию из ориентира мезоцикла, например «12–15 · 60 с».
+function SCHEME_REPS(c, m) {
+  const rr = String(mesoInfo(c, schemeOf(c), m).reps_rest || '');
+  const [reps, rest] = rr.split('·').map((x) => (x || '').trim());
+  return { reps: reps || '12', rest: (rest || '').replace(/[^\d–-]/g, '') || null };
+}
+
 function tabProgram(c) {
   const scheme = schemeOf(c);
   const m = S.meso[c.id] || mesoOf(Math.max(1, weekInfo(c.start_date, today()).week || 1));
@@ -654,9 +743,8 @@ function tabProgram(c) {
   const flags = activeFlags(c);
 
   const setMeso = async (key, v) => {
-    const meso = [0, 1, 2].map((i) => ({ ...((c.meso || [])[i] || {}) }));
-    meso[m - 1][key] = v === '' ? null : (key === 'per_week' ? Number(v) : v);
-    await save('clients', { id: c.id, meso });
+    await saveMesoPatch(c, m, { [key]: v === '' ? null : (key === 'per_week' ? Number(v) : v) });
+    render();
   };
 
   const top = h('div', { class: 'grid2', style: 'margin-bottom:14px' },
@@ -670,16 +758,30 @@ function tabProgram(c) {
     m > 1 ? h('button', { class: 'btn btn--small', text: `Скопировать из МЦ${m - 1}`, onclick: () => copyMeso(c, m - 1, m) }) : null);
 
   const ph = (k) => (scheme?.meso?.[m - 1]?.[k] ?? '');
+  const bySchema = (k) => (ph(k) !== '' ? `${ph(k)} (по схеме)` : '—');
+  // Дни недели нажатием. Пусто — берутся дни из схемы, они показаны бледно.
+  const ownDays = parseDayList(own.days);
+  const shownDays = ownDays.length ? ownDays : parseDayList(ph('days'));
+  const toggleDay = async (d) => {
+    const set = new Set(shownDays);
+    if (set.has(d)) set.delete(d); else set.add(d);
+    const list = DAYS.filter((x) => set.has(x));
+    await saveMesoPatch(c, m, { days: list.length ? list.join(' / ') : null, ...(list.length ? { per_week: list.length } : {}) });
+    render();
+  };
+  const dayChips = h('div', { class: 'daypick', role: 'group', 'aria-label': 'Дни тренировок' },
+    DAYS.map((d) => h('button', { type: 'button', class: `daypick__d${shownDays.includes(d) ? ' is-on' : ''}${!ownDays.length && shownDays.includes(d) ? ' is-scheme' : ''}`, 'aria-pressed': String(shownDays.includes(d)), text: d, onclick: () => toggleDay(d) })));
   const mesoBox = h('div', { class: 'meso-box' },
-    field('Цель мезоцикла', input(own.goal, (v) => setMeso('goal', v), { placeholder: ph('goal') })),
+    field('Тип программы', pick(SPLITS.map((x) => [x.id, x.name]), own.split, (v) => applySplit(c, m, v), { empty: 'Не выбран', label: 'Тип программы', custom: false })),
+    h('div', { class: 'field' }, h('span', { text: ownDays.length || !shownDays.length ? 'Дни тренировок' : 'Дни тренировок (по схеме)' }), dayChips),
     h('div', { class: 'grid4' },
-      field('Трен./нед.', input(own.per_week, (v) => setMeso('per_week', v), { placeholder: ph('per_week'), inputmode: 'numeric' })),
-      field('Дни', input(own.days, (v) => setMeso('days', v), { placeholder: ph('days') })),
-      field('Запас (RIR)', input(own.rir, (v) => setMeso('rir', v), { placeholder: ph('rir') })),
-      field('Шагов в день', input(own.steps, (v) => setMeso('steps', v), { placeholder: ph('steps') }))),
-    field('Повторы · отдых (ориентир)', input(own.reps_rest, (v) => setMeso('reps_rest', v), { placeholder: ph('reps_rest') })));
+      field('Трен./нед.', pick(['1', '2', '3', '4', '5', '6', '7'], own.per_week, (v) => setMeso('per_week', v), { empty: bySchema('per_week'), label: 'Тренировок в неделю', custom: false })),
+      field('Запас (RIR)', pick(['0–1', '1–2', '2–3', '3–4', '4–5'], own.rir, (v) => setMeso('rir', v), { empty: bySchema('rir'), label: 'Запас (RIR)' })),
+      field('Шагов в день', pick(['5000', '6000', '7000', '8000', '9000', '10000', '12000', '15000'], own.steps, (v) => setMeso('steps', v), { empty: bySchema('steps'), label: 'Шагов в день' })),
+      field('Повторы · отдых', pick(['5–8 · 120 с', '6–10 · 90–120 с', '8–12 · 90 с', '10–12 · 60–90 с', '12–15 · 60 с', '15–20 · 45–60 с'], own.reps_rest, (v) => setMeso('reps_rest', v), { empty: bySchema('reps_rest'), label: 'Повторы · отдых' }))),
+    field('Цель мезоцикла', input(own.goal, (v) => setMeso('goal', v), { placeholder: ph('goal') })));
 
-  const balance = movementBalance(rows.filter((r) => r.meso === m));
+  const balance = movementBalance(c, rows.filter((r) => r.meso === m));
   const workouts = WORKOUTS.map((w) => workoutBlock(c, m, w, rowsFor(rows, m, w), flags));
 
   return h('div', {},
@@ -687,13 +789,12 @@ function tabProgram(c) {
     h('p', { class: 'muted small', style: 'margin:0 0 10px', text: `${info.goal || 'Цель не задана'}` }),
     mesoBox,
     balance ? h('p', { class: 'small', style: 'margin:0 0 14px' }, balance) : null,
-    PLACES.map((pl) => h('datalist', { id: `exlist-${pl}` }, S.data.exercises.filter((e) => placeOk(e, pl)).map((e) => h('option', { value: e.name })))),
     workouts);
 }
 
 // Баланс движений, как внизу листа «Мезоцикл».
-function movementBalance(rows) {
-  const pat = (r) => exOf(r)?.pattern || '';
+function movementBalance(c, rows) {
+  const pat = (r) => rowPattern(c, r);
   const count = (re) => rows.filter((r) => re.test(pat(r))).length;
   const push = count(/жим/i), pull = count(/тяга/i), knee = count(/Колено/), hip = count(/Тазово/);
   if (!rows.length) return null;
@@ -715,9 +816,10 @@ function workoutBlock(c, m, w, list, flags) {
   const add = async () => {
     const last = list[list.length - 1];
     const block = nextBlock(last?.block);
-    await save('plan_rows', { client_id: c.id, meso: m, workout: w, block, ord: (last?.ord ?? -1) + 1, name: 'Новое упражнение', sets: 3, reps: '12', loads: [null, null, null, null] });
+    const meta = SCHEME_REPS(c, m);
+    const row = await save('plan_rows', { client_id: c.id, meso: m, workout: w, block, ord: (last?.ord ?? -1) + 1, name: PICK_NAME, sets: 3, reps: meta.reps, rest: meta.rest, loads: [null, null, null, null] });
     render();
-    setTimeout(() => { const els = document.querySelectorAll(`[data-wo="${m}${w}"] .ex-input`); els[els.length - 1]?.select(); }, 0);
+    exercisePicker(c, row, place);
   };
   return h('div', { class: 'wo', 'data-wo': `${m}${w}` },
     h('div', { class: 'wo__head' },
@@ -734,14 +836,49 @@ function nextBlock(b) {
   return mt[2] === '1' ? `${mt[1]}2` : `${String.fromCharCode(mt[1].charCodeAt(0) + 1)}1`;
 }
 
+// Выбор упражнения нажатием: поиск, фильтр по паттерну строки и по месту.
+function exercisePicker(c, r, place) {
+  const st = { q: '', pattern: rowPattern(c, r), here: true };
+  const list = h('div', { class: 'picklist' });
+  const q = h('input', { class: 'input', type: 'search', placeholder: 'Поиск по названию', 'aria-label': 'Поиск упражнения' });
+  const pat = pick(allPatterns(), st.pattern, (v) => { st.pattern = v; draw(); }, { empty: 'Все паттерны', label: 'Паттерн', custom: false });
+  const here = h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: true, onchange: (e) => { st.here = e.target.checked; draw(); } }), `Только для: ${place}`);
+  let wrap;
+  const choose = async (name) => {
+    const ex = exByName(name);
+    await swapExercise(r, name);
+    // У упражнения из библиотеки паттерн свой; у вписанного вручную оставляем выбранный.
+    if (ex?.pattern) await setRowPattern(c, r, null);
+    else if (st.pattern) await setRowPattern(c, r, st.pattern);
+    wrap.remove(); render();
+  };
+  function draw() {
+    const term = st.q.trim().toLowerCase();
+    const found = S.data.exercises.filter((e) => (!st.pattern || e.pattern === st.pattern) && (!st.here || placeOk(e, place)) && (!term || e.name.toLowerCase().includes(term) || nameEn(e.name).toLowerCase().includes(term)));
+    list.replaceChildren(
+      ...found.slice(0, 120).map((e) => h('button', { type: 'button', class: `pickitem${e.name === r.name ? ' is-on' : ''}`, onclick: () => choose(e.name) },
+        h('span', { class: 'pickitem__name', text: e.name }), h('span', { class: 'pickitem__meta', text: [e.pattern, e.equipment].filter(Boolean).join(' · ') }))),
+      found.length ? null : h('div', { class: 'empty small', text: 'Ничего не нашлось. Сними фильтр паттерна или места.' }),
+      term ? h('button', { type: 'button', class: 'btn btn--small', style: 'justify-self:start', text: `Вписать как есть: «${st.q.trim()}»`, onclick: () => choose(st.q.trim()) }) : null);
+  }
+  q.addEventListener('input', () => { st.q = q.value; draw(); });
+  draw();
+  wrap = sheet('Упражнение', h('div', { class: 'meso-box' }, q, h('div', { class: 'grid2' }, pat, here), list), (w) => [h('button', { class: 'btn btn--ghost', text: 'Закрыть', onclick: () => w.remove() })]);
+}
+
+const BLOCKS = ['A1', 'A2', 'A3', 'B1', 'B2', 'B3', 'C1', 'C2', 'C3', 'D1', 'D2', 'D3', 'E1', 'E2', 'E3'];
+const SETS = ['1', '2', '3', '4', '5', '6'];
+const REPS = ['5', '6', '8', '10', '12', '15', '20', '5–8', '6–8', '8–10', '8–12', '10–12', '12–15', '15–20', '30 с', '45 с', '60 с', 'Макс'];
+const TEMPOS = ['2-0-1-0', '2-0-2-0', '3-0-1-0', '3-1-1-0', '2-1-2-0', '4-0-1-0'];
+const RESTS = ['30', '45', '60', '75', '90', '120', '150', '180'].map((v) => [v, `${v} с`]);
+
 function programRow(c, r, flags, place, siblings = []) {
   const ex = exOf(r);
   const warns = rowWarnings(ex, flags, place);
-  const upd = (patch) => save('plan_rows', { id: r.id, ...patch });
+  const upd = async (patch) => { await save('plan_rows', { id: r.id, ...patch }); };
   const loads = [...(r.loads || [null, null, null, null])];
   while (loads.length < 4) loads.push(null);
-  const small = (label, value, key, props = {}) => h('label', {}, h('span', { class: 'prow__lbl', text: label }),
-    h('input', { class: 'input num', value: value ?? '', ...props, onchange: (e) => upd({ [key]: key === 'sets' ? (e.target.value === '' ? null : Number(e.target.value)) : e.target.value }) }));
+  const small = (label, el) => h('label', {}, h('span', { class: 'prow__lbl', text: label }), el);
   const loadInput = (k) => h('label', { class: 'load' }, h('span', { class: 'prow__lbl', text: `Нед. ${k + 1}, кг` }),
     h('input', { class: 'input num', inputmode: 'decimal', value: loads[k] ?? '', onchange: async (e) => {
       const v = e.target.value.replace(',', '.');
@@ -754,19 +891,27 @@ function programRow(c, r, flags, place, siblings = []) {
       await upd({ loads: [...loads] });
       render();
     } }, icon('fill')) : null);
+  const unpicked = !ex && r.name === PICK_NAME;
+  const pattern = rowPattern(c, r);
   return h('div', { class: 'prow' },
     h('div', {},
       h('div', { class: 'prow__top' },
-        h('input', { class: 'input', value: r.block ?? '', 'aria-label': 'Блок', onchange: (e) => upd({ block: e.target.value.toUpperCase() }) }),
-        h('input', { class: 'input ex-input', value: r.name, list: `exlist-${place}`, 'aria-label': 'Упражнение', onchange: async (e) => { const name = e.target.value.trim(); if (!name) return; await swapExercise(r, name); render(); } }),
+        pick(BLOCKS, r.block, (v) => upd({ block: v ? v.toUpperCase() : null }), { empty: '—', label: 'Блок', cls: 'prow__block' }),
+        h('button', { type: 'button', class: `input ex-pick${unpicked ? ' is-empty' : ''}`, 'aria-label': `Упражнение: ${r.name}. Нажми, чтобы выбрать`, onclick: () => exercisePicker(c, r, place) }, h('span', { text: unpicked ? 'Выбери упражнение' : r.name })),
         h('div', { class: 'prow__acts' },
           h('button', { class: 'icon', title: 'Подобрать замену (ИИ)', 'aria-label': 'Подобрать замену с помощью ИИ', onclick: () => aiSwapSheet(c, r, place, flags, siblings) }, icon('spark')),
           ex?.regression ? h('button', { class: 'icon', title: `Проще: ${ex.regression}`, 'aria-label': 'Заменить на регрессию', onclick: async () => { await swapExercise(r, ex.regression); render(); } }, icon('down')) : null,
           ex?.progression ? h('button', { class: 'icon', title: `Сложнее: ${ex.progression}`, 'aria-label': 'Заменить на прогрессию', onclick: async () => { await swapExercise(r, ex.progression); render(); } }, icon('up')) : null,
           h('button', { class: 'icon', title: 'Удалить', 'aria-label': 'Удалить упражнение', onclick: () => removeWithUndo('plan_rows', r, `«${r.name}» удалено из программы`) }, icon('x')))),
-      h('div', { class: 'small muted', style: 'margin-top:4px' }, ex ? ex.pattern : 'Нет в библиотеке', warns.length ? h('span', { class: 'warn', text: `  ${warns.join(' ')}` }) : null)),
+      h('div', { class: 'prow__pat' },
+        pick(allPatterns(), pattern, async (v) => { await setRowPattern(c, r, v || null); render(); }, { empty: 'Паттерн не выбран', label: 'Паттерн движения', cls: 'prow__patsel', custom: false }),
+        !ex && !unpicked ? h('span', { class: 'small muted', text: 'Нет в библиотеке' }) : null,
+        warns.length ? h('span', { class: 'small warn', text: warns.join(' ') }) : null)),
     h('div', { class: 'prow__nums' },
-      small('Подх.', r.sets, 'sets', { inputmode: 'numeric' }), small('Повторы', r.reps, 'reps'), small('Темп', r.tempo, 'tempo'), small('Отдых', r.rest, 'rest')),
+      small('Подх.', pick(SETS, r.sets, (v) => upd({ sets: v === '' ? null : Number(v) || null }), { label: 'Подходы' })),
+      small('Повторы', pick(REPS, r.reps, (v) => upd({ reps: v }), { label: 'Повторы' })),
+      small('Темп', pick(TEMPOS, r.tempo, (v) => upd({ tempo: v }), { label: 'Темп' })),
+      small('Отдых', pick(RESTS, r.rest, (v) => upd({ rest: v }), { label: 'Отдых, секунд' }))),
     h('div', { class: 'prow__loads' }, [0, 1, 2, 3].map(loadInput)),
     h('input', { class: 'input prow__note', value: r.note ?? '', placeholder: 'Заметка по технике (видит клиент)', onchange: (e) => upd({ note: e.target.value }) }));
 }
@@ -784,6 +929,11 @@ async function copyMeso(c, from, to) {
   });
   const { rows: out } = await api('saveMany', { table: 'plan_rows', rows });
   S.data.plan_rows.push(...out);
+  const cm = fresh(c).meso || [];
+  const srcRp = cm[from - 1]?.row_patterns || {};
+  const rp = { ...(cm[to - 1]?.row_patterns || {}) };
+  out.forEach((r, i) => { if (srcRp[src[i].id]) rp[r.id] = srcRp[src[i].id]; });
+  if (Object.keys(srcRp).length) await saveMesoPatch(c, to, { row_patterns: rp, ...(cm[from - 1]?.split ? { split: cm[from - 1].split } : {}) });
   const places = JSON.parse(JSON.stringify(c.places || {}));
   if (places[from]) { places[to] = { ...places[from] }; await save('clients', { id: c.id, places }, true); }
   toast(`Скопировано: ${out.length}`);
