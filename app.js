@@ -8,7 +8,7 @@ import {
 import { demoApi } from './demo.js';
 import { nameEn, nameRu, youtubeSearch } from './names-en.js';
 
-const APP_VERSION = 'v23'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v24'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -753,7 +753,7 @@ function tabProgram(c) {
     render();
   };
 
-  const top = h('div', { class: 'grid2', style: 'margin-bottom:14px' },
+  const top = h('div', { class: 'prog-top' },
     field('Схема на 12 недель', select([['', 'Без схемы'], ...S.data.schemes.map((s) => [s.id, s.name])], c.scheme_id, async (v) => { await save('clients', { id: c.id, scheme_id: v || null }); render(); })),
     field('Дата старта', input(c.start_date, async (v) => { await save('clients', { id: c.id, start_date: v || null }); render(); }, { type: 'date' })));
 
@@ -772,27 +772,29 @@ function tabProgram(c) {
     const set = new Set(shownDays);
     if (set.has(d)) set.delete(d); else set.add(d);
     const list = DAYS.filter((x) => set.has(x));
-    await saveMesoPatch(c, m, { days: list.length ? list.join(' / ') : null, ...(list.length ? { per_week: list.length } : {}) });
+    // Число тренировок в неделю = число выбранных дней; пусто — снова по схеме.
+    await saveMesoPatch(c, m, { days: list.length ? list.join(' / ') : null, per_week: list.length || null });
     render();
   };
   const dayChips = h('div', { class: 'daypick', role: 'group', 'aria-label': 'Дни тренировок' },
     DAYS.map((d) => h('button', { type: 'button', class: `daypick__d${shownDays.includes(d) ? ' is-on' : ''}${!ownDays.length && shownDays.includes(d) ? ' is-scheme' : ''}`, 'aria-pressed': String(shownDays.includes(d)), text: d, onclick: () => toggleDay(d) })));
+  const perWeek = shownDays.length || Number(info.per_week) || 0;
+  const daysLabel = `Дни тренировок${perWeek ? `, ${perWeek} в неделю` : ''}${!ownDays.length && shownDays.length ? ' (по схеме)' : ''}`;
   const mesoBox = h('div', { class: 'meso-box' },
-    field('Тип программы', pick(SPLITS.map((x) => [x.id, x.name]), own.split, (v) => applySplit(c, m, v), { empty: 'Не выбран', label: 'Тип программы', custom: false })),
-    h('div', { class: 'field' }, h('span', { text: ownDays.length || !shownDays.length ? 'Дни тренировок' : 'Дни тренировок (по схеме)' }), dayChips),
-    h('div', { class: 'grid4' },
-      field('Трен./нед.', pick(['1', '2', '3', '4', '5', '6', '7'], own.per_week, (v) => setMeso('per_week', v), { empty: bySchema('per_week'), label: 'Тренировок в неделю', custom: false })),
+    h('div', { class: 'prog-row' },
+      field('Тип программы', pick(SPLITS.map((x) => [x.id, x.name]), own.split, (v) => applySplit(c, m, v), { empty: 'Не выбран', label: 'Тип программы', custom: false })),
+      h('div', { class: 'field' }, h('span', { text: daysLabel }), dayChips)),
+    h('div', { class: 'prog-params' },
       field('Запас (RIR)', pick(['0–1', '1–2', '2–3', '3–4', '4–5'], own.rir, (v) => setMeso('rir', v), { empty: bySchema('rir'), label: 'Запас (RIR)' })),
       field('Шагов в день', pick(['5000', '6000', '7000', '8000', '9000', '10000', '12000', '15000'], own.steps, (v) => setMeso('steps', v), { empty: bySchema('steps'), label: 'Шагов в день' })),
-      field('Повторы · отдых', pick(['5–8 · 120 с', '6–10 · 90–120 с', '8–12 · 90 с', '10–12 · 60–90 с', '12–15 · 60 с', '15–20 · 45–60 с'], own.reps_rest, (v) => setMeso('reps_rest', v), { empty: bySchema('reps_rest'), label: 'Повторы · отдых' }))),
-    field('Цель мезоцикла', input(own.goal, (v) => setMeso('goal', v), { placeholder: ph('goal') })));
+      field('Повторы и отдых', pick(['5–8 · 120 с', '6–10 · 90–120 с', '8–12 · 90 с', '10–12 · 60–90 с', '12–15 · 60 с', '15–20 · 45–60 с'], own.reps_rest, (v) => setMeso('reps_rest', v), { empty: bySchema('reps_rest'), label: 'Повторы и отдых' })),
+      h('div', { class: 'prog-params__goal' }, field('Цель мезоцикла', input(own.goal, (v) => setMeso('goal', v), { placeholder: ph('goal') })))));
 
   const balance = movementBalance(c, rows.filter((r) => r.meso === m));
   const workouts = WORKOUTS.map((w) => workoutBlock(c, m, w, rowsFor(rows, m, w), flags));
 
   return h('div', {},
     top, mesoTabs,
-    h('p', { class: 'muted small', style: 'margin:0 0 10px', text: `${info.goal || 'Цель не задана'}` }),
     mesoBox,
     balance ? h('p', { class: 'small', style: 'margin:0 0 14px' }, balance) : null,
     workouts);

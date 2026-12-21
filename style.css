@@ -233,6 +233,18 @@ input.input[type="date"]::-webkit-date-and-time-value { text-align: left; margin
 @media (hover: hover) { .load .fill:hover { color: var(--blue); background: var(--blue-soft); } }
 .warn { color: var(--warn); font-size: 12.5px; font-weight: 600; }
 .meso-box { display: grid; gap: 10px; margin-bottom: 18px; }
+/* Программа: короткие значения в узких полях, длинное (цель) — шире */
+.prog-top { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 10px; margin-bottom: 14px; }
+.prog-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px 16px; align-items: end; }
+.prog-row .daypick { grid-template-columns: repeat(7, 48px); }
+.prog-params { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 2fr); gap: 10px; }
+@media (max-width: 760px) {
+  .prog-row { grid-template-columns: 1fr; }
+  .prog-row .daypick { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .prog-params { grid-template-columns: 1fr 1fr; }
+  .prog-params > :nth-child(3), .prog-params__goal { grid-column: 1 / -1; }
+}
+@media (max-width: 520px) { .prog-top { grid-template-columns: 1fr; } .prog-params { grid-template-columns: 1fr 1fr; } }
 /* Невидимая «Сохранено» раньше занимала место справа и сдвигала кнопки: теперь она не влияет на раскладку */
 .saved { position: absolute; top: 100%; right: 0; margin-top: 2px; white-space: nowrap; pointer-events: none; font-size: 13px; color: var(--good); font-weight: 600; opacity: 0; transition: opacity .25s; }
 .saved.is-on { opacity: 1; }
