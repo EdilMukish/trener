@@ -184,15 +184,14 @@ function logFields(r, p, logWeek, c, scheme) {
 async function saveLogs(list, logWeek, btn) {
   const rows = list.map((r) => ({ plan_row_id: r.id, ...S.drafts[r.id] })).filter((d) => d && (d.reps !== '' || d.weight !== '' || d.pain !== '' || d.comment));
   if (!rows.length) return flash(btn, 'Впишите повторы хотя бы в одном упражнении');
-  btn.disabled = true;
-  const label = btn.textContent;
-  btn.textContent = 'Сохраняю…';
   if (token === 'demo') {
-    btn.textContent = label;
     for (const d of rows) S.data.logs.unshift({ ...d, date: isoDate(new Date()), week: logWeek });
-    btn.disabled = false;
     return flash(btn, `Сохранено: ${rows.length}. В демо результаты не уходят тренеру.`, true);
   }
+  const label = btn.textContent;
+  btn.setAttribute('aria-busy', 'true');
+  // меньше 100 мс — без кружка, чтобы не мигало
+  const t = setTimeout(() => { btn.disabled = true; btn.classList.add('is-loading'); btn.textContent = 'Сохраняю…'; }, 100);
   try {
     let r;
     try {
@@ -210,7 +209,8 @@ async function saveLogs(list, logWeek, btn) {
   } catch (e) {
     flash(btn, e.message);
   } finally {
-    btn.disabled = false;
+    clearTimeout(t);
+    btn.removeAttribute('aria-busy'); btn.disabled = false; btn.classList.remove('is-loading');
     btn.textContent = label;
   }
 }
@@ -268,23 +268,23 @@ function viewToday(c, scheme, rows, warmups, now) {
   else head = `Тренировка ${workout}`;
 
   return h('div', {},
-    h('div', { class: 'row', style: 'margin-bottom:10px' },
+    h('div', { class: 'row', style: 'margin-bottom:8px' },
       h('div', { class: 'seg' }, wos.map((w) => h('button', { class: w === workout ? 'is-active' : '', text: w, onclick: () => { S.pick = w; render(); } })))),
-    h('h2', { class: 'h2', style: 'margin:6px 0 6px;text-transform:none', text: head }),
-    h('div', { class: 'row', style: 'margin-bottom:6px' },
+    h('h2', { class: 'h2', style: 'margin:8px 0 8px;text-transform:none', text: head }),
+    h('div', { class: 'row', style: 'margin-bottom:8px' },
       chip(placeOf(c, meso, workout)),
       info.rir ? chip(`Запас ${info.rir} повт.`, 'muted') : null,
       meta.type === 'Разгрузка' ? chip('Разгрузочная неделя: вес легче', 'info') : null),
     meta.comment ? h('div', { class: 'note-box' }, h('div', { class: 'small muted', text: 'Комментарий тренера' }), meta.comment) : null,
     h('p', { class: 'muted small', text: `Заканчивайте подход, когда в запасе остаётся ${info.rir || '2–3'} повт. Сеты чередуйте: A1–A2, затем B1–B2, затем C1–C2. Если появилась боль, остановитесь и напишите тренеру.` }),
-    warmups.some((w) => w.kind === 'warmup') ? h('div', {}, h('h3', { class: 'h2', style: 'margin:18px 0 4px', text: 'Разминка' }), wuList(warmups.filter((w) => w.kind === 'warmup'))) : null,
-    h('h3', { class: 'h2', style: 'margin:22px 0 10px', text: 'Основная часть' }),
+    warmups.some((w) => w.kind === 'warmup') ? h('div', {}, h('h3', { class: 'h2', style: 'margin:16px 0 4px', text: 'Разминка' }), wuList(warmups.filter((w) => w.kind === 'warmup'))) : null,
+    h('h3', { class: 'h2', style: 'margin:24px 0 8px', text: 'Основная часть' }),
     c.self_log ? h('p', { class: 'muted small', text: 'После каждого упражнения впишите вес, повторы и запас (сколько ещё повторов смогли бы сделать). Внизу нажмите «Сохранить тренировку».' }) : null,
     list.map((r) => exerciseCard(r, week, c, scheme, c.self_log ? tp.wi.week : null)),
-    c.self_log && list.length ? h('div', { class: 'sticky-save', style: 'flex-direction:column;align-items:stretch;gap:6px' },
+    c.self_log && list.length ? h('div', { class: 'sticky-save', style: 'flex-direction:column;align-items:stretch;gap:8px' },
       h('div', { class: 'flash' }),
       h('button', { class: 'btn btn--primary', text: 'Сохранить тренировку', onclick: (e) => saveLogs(list, tp.wi.week, e.currentTarget) })) : null,
-    warmups.some((w) => w.kind === 'cooldown') ? h('div', {}, h('h3', { class: 'h2', style: 'margin:22px 0 4px', text: 'Заминка' }), wuList(warmups.filter((w) => w.kind === 'cooldown'))) : null);
+    warmups.some((w) => w.kind === 'cooldown') ? h('div', {}, h('h3', { class: 'h2', style: 'margin:24px 0 4px', text: 'Заминка' }), wuList(warmups.filter((w) => w.kind === 'cooldown'))) : null);
 }
 
 function viewWeek(c, scheme, rows, now) {
@@ -297,11 +297,11 @@ function viewWeek(c, scheme, rows, now) {
   const t = isoDate(now);
   const days = sched.length ? sched : workoutsWithRows(rows, meso).map((w) => ({ workout: w, date: null }));
   return h('div', {},
-    h('div', { class: 'row', style: 'margin-bottom:10px' },
+    h('div', { class: 'row', style: 'margin-bottom:8px' },
       h('button', { class: 'btn btn--small', text: 'Назад', 'aria-label': 'Прошлая неделя', disabled: week <= 1, onclick: () => { S.weekView = week - 1; render(); } }),
       h('b', { style: 'flex:1;text-align:center', text: `Неделя ${week} · с ${fmtDay(weekStart(c.start_date, week))}` }),
       h('button', { class: 'btn btn--small', text: 'Вперёд', 'aria-label': 'Следующая неделя', disabled: week >= WEEKS, onclick: () => { S.weekView = week + 1; render(); } })),
-    h('div', { class: 'row', style: 'margin-bottom:10px' },
+    h('div', { class: 'row', style: 'margin-bottom:8px' },
       info.days ? chip(info.days) : null,
       info.steps ? chip(`${info.steps} шагов в день`, 'muted') : null,
       meta.type === 'Разгрузка' ? chip('Разгрузочная неделя', 'info') : null),
@@ -314,12 +314,12 @@ function viewWeek(c, scheme, rows, now) {
         h('summary', { class: 'day__head' },
           h('span', { class: 'day__title', text: `${d.date ? `${dayName(weekday(d.date))} ${fmtDay(d.date)} · ` : ''}${d.workout}` }),
           h('span', { class: 'muted small', text: `${placeOf(c, meso, d.workout)} · ${list.length} упр.` })),
-        h('div', { style: 'margin-top:10px' }, list.map((r) => {
+        h('div', { style: 'margin-top:8px' }, list.map((r) => {
           const p = planFor(r, week, c, scheme);
           return h('div', { class: 'wu' }, h('span', {}, r.block ? h('b', { text: `${r.block} ` }) : null, r.name),
             h('span', { class: 'num muted', text: `${p.sets ? `${p.sets}×${p.reps}` : p.reps}${p.weight !== null ? ` · ${fmtWeight(p.weight)}` : ''}` }));
         })),
-        h('button', { class: 'btn btn--small', style: 'margin-top:10px', text: 'Открыть тренировку', onclick: () => { S.pick = d.workout; S.tab = 'today'; render(); window.scrollTo(0, 0); } }));
+        h('button', { class: 'btn btn--small', style: 'margin-top:8px', text: 'Открыть тренировку', onclick: () => { S.pick = d.workout; S.tab = 'today'; render(); window.scrollTo(0, 0); } }));
     }));
 }
 

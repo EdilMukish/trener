@@ -20,7 +20,17 @@
 </head>
 <body>
   <a class="skip" href="#cl">Перейти к содержимому</a>
-  <main id="cl" tabindex="-1" class="cl"><p class="muted">Загружаю программу…</p></main>
+  <main id="cl" tabindex="-1" class="cl">
+    <span class="sr-only" role="status">Загружаю программу…</span>
+    <div class="sk-in" aria-hidden="true">
+      <div class="sk" style="width:110px;height:22px;margin-bottom:16px"></div>
+      <div class="sk" style="width:60%;height:28px;margin-bottom:16px"></div>
+      <div class="sk" style="width:100%;height:10px;margin-bottom:24px"></div>
+      <div class="sk" style="width:220px;height:40px;margin-bottom:16px;border-radius:999px"></div>
+      <div class="card sk-card"><div class="sk" style="width:55%;height:16px"></div><div class="sk" style="width:80%;height:12px"></div><div class="sk" style="width:100%;height:44px"></div></div>
+      <div class="card sk-card"><div class="sk" style="width:50%;height:16px"></div><div class="sk" style="width:70%;height:12px"></div><div class="sk" style="width:100%;height:44px"></div></div>
+    </div>
+  </main>
   <script type="module" src="/client.js"></script>
 </body>
 </html>
