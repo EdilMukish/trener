@@ -492,7 +492,10 @@ a.btn { text-decoration: none; }
 .ref-table th { font-weight: 600; background: var(--surface-2); white-space: nowrap; }
 .ref__src { font-size: 14px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 12px; margin: 16px 0 0; }
 a.back { text-decoration: none; }
-.ref-seg { margin-bottom: 8px; }
+.ref-seg { margin-bottom: 8px; display: flex; background: none; padding: 0; gap: 8px; border-radius: 0; }
+/* Тем много: отдельные кнопки-фильтры вместо одной серой капсулы, которая ломается при переносе. */
+.ref-seg button { background: var(--surface-2); }
+.ref-seg button.is-active { background: var(--ink); color: var(--surface); box-shadow: none; }
 @media (max-width: 767.98px) {
   /* 11 разделов не помещаются: одна строка с горизонтальной прокруткой */
   .ref-seg { display: flex; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; max-width: 100%; }

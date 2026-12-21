@@ -8,7 +8,7 @@ import {
 import { demoApi } from './demo.js';
 import { nameEn, nameRu, youtubeSearch } from './names-en.js';
 
-const APP_VERSION = 'v33'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v34'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -2155,7 +2155,7 @@ function viewRef(id) {
   }
   const onq = (e) => { REF.q = e.target.value; $('#reflist').replaceChildren(...[refList()].flat(Infinity).filter(Boolean)); };
   return [top,
-    h('div', { class: 'section' }, h('h1', { class: 'h1', text: 'Справочник' }), h('span', { class: 'muted small', text: `${REF.articles.length} статей` })),
+    h('div', { class: 'section' }, h('h1', { class: 'h1', text: 'Справочник' }), h('span', { class: 'muted small', text: `${REF.articles.length} ${plural(REF.articles.length, "статья", "статьи", "статей")}` })),
     h('label', { class: 'field', style: 'margin-bottom:8px' }, h('span', { text: 'Найти в справочнике' }), h('input', { class: 'input', id: 'refq', type: 'search', placeholder: 'Например: колени внутрь, белок, СЛР', value: REF.q, oninput: onq })),
     h('div', { class: 'seg ref-seg' }, [['', 'Все'], ...REF.sections.map((s) => [s.file, s.title])].map(([f, t]) =>
       h('button', { class: REF.sec === f ? 'is-active' : '', text: t, onclick: () => { REF.sec = f; render(); } }))),
