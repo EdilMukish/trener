@@ -8,7 +8,7 @@ import {
 import { demoApi } from './demo.js';
 import { NAMES_EN } from './names-en.js';
 
-const APP_VERSION = 'v14'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v15'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -1172,14 +1172,17 @@ function exerciseSheet(e) {
   const patterns = [...new Set(S.data.exercises.map((x) => x.pattern).filter(Boolean))];
   const enText = h('span', { class: 'en-name__text' });
   const enCopy = h('button', { class: 'icon', 'aria-label': 'Скопировать английское название', title: 'Скопировать', onclick: () => copyText(nameEn(d.name), 'Английское название скопировано') }, icon('copy'));
+  const enYt = h('a', { class: 'btn btn--small en-name__yt', target: '_blank', rel: 'noopener', text: 'YouTube', 'aria-label': 'Найти на YouTube' });
   const showEn = () => {
     const en = nameEn(d.name);
+    enYt.href = `https://www.youtube.com/results?search_query=${encodeURIComponent(en)}`;
+    enYt.hidden = !en;
     enText.textContent = en || 'Нет. Допиши его в скобках к названию, например (Air Squat)';
     enText.classList.toggle('is-empty', !en);
     enCopy.hidden = !en;
   };
   showEn();
-  const enField = h('div', { class: 'field' }, h('span', { text: 'Название на английском, для поиска видео' }), h('div', { class: 'en-name' }, enText, enCopy));
+  const enField = h('div', { class: 'field' }, h('span', { text: 'Название на английском, для поиска видео' }), h('div', { class: 'en-name' }, enText, enCopy, enYt));
   sheet(e.id ? 'Упражнение' : 'Новое упражнение', h('div', { class: 'meso-box' },
     field('Название', input(d.name, (v) => { d.name = v; showEn(); })),
     h('div', { class: 'grid2' },
