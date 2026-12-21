@@ -136,6 +136,9 @@ input.input[type="date"]::-webkit-date-and-time-value { text-align: left; margin
 .libcard .card--link { height: 100%; padding-right: 56px; }
 .libcard__name { font-weight: 700; }
 .libcard__copy { position: absolute; top: 6px; right: 6px; }
+.en-name { display: flex; align-items: center; gap: 6px; min-height: 52px; padding: 4px 4px 4px 14px; background: var(--surface-2); border-radius: var(--radius-s); }
+.en-name__text { flex: 1; min-width: 0; font-weight: 600; user-select: text; -webkit-user-select: text; overflow-wrap: anywhere; }
+.en-name__text.is-empty { font-weight: 400; color: var(--muted); font-size: 14px; }
 .cards { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); }
 .client__name { font-weight: 700; font-size: 17px; letter-spacing: -.01em; }
 .client__goal { color: var(--ink); font-size: 14px; margin-top: 2px; }

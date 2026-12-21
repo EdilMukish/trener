@@ -6,8 +6,9 @@ import {
   placeOk, exerciseTrends, attendance, clientStatus, shortName, rowsFor, workoutsWithRows, daysBetween,
 } from './logic.js';
 import { demoApi } from './demo.js';
+import { NAMES_EN } from './names-en.js';
 
-const APP_VERSION = 'v13'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v14'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -1159,11 +1160,28 @@ function viewLibrary() {
   ];
 }
 
+// Английское название: из скобок в самом названии, иначе из встроенного словаря.
+function nameEn(name) {
+  const n = String(name || '').trim();
+  const inParens = [...n.matchAll(/\(([^()]*)\)/g)].map((m) => m[1].trim()).filter((t) => /[A-Za-z]/.test(t) && !/[А-Яа-яЁё]/.test(t));
+  return inParens.at(-1) || NAMES_EN[n] || '';
+}
+
 function exerciseSheet(e) {
   const d = { ...e };
   const patterns = [...new Set(S.data.exercises.map((x) => x.pattern).filter(Boolean))];
+  const enText = h('span', { class: 'en-name__text' });
+  const enCopy = h('button', { class: 'icon', 'aria-label': 'Скопировать английское название', title: 'Скопировать', onclick: () => copyText(nameEn(d.name), 'Английское название скопировано') }, icon('copy'));
+  const showEn = () => {
+    const en = nameEn(d.name);
+    enText.textContent = en || 'Нет. Допиши его в скобках к названию, например (Air Squat)';
+    enText.classList.toggle('is-empty', !en);
+    enCopy.hidden = !en;
+  };
+  showEn();
+  const enField = h('div', { class: 'field' }, h('span', { text: 'Название на английском, для поиска видео' }), h('div', { class: 'en-name' }, enText, enCopy));
   sheet(e.id ? 'Упражнение' : 'Новое упражнение', h('div', { class: 'meso-box' },
-    field('Название', input(d.name, (v) => { d.name = v; })),
+    field('Название', input(d.name, (v) => { d.name = v; showEn(); })),
     h('div', { class: 'grid2' },
       field('Паттерн', select([['', '—'], ...patterns], d.pattern, (v) => { d.pattern = v; })),
       field('Инвентарь', input(d.equipment, (v) => { d.equipment = v; }))),
@@ -1171,9 +1189,9 @@ function exerciseSheet(e) {
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: d[k], onchange: (ev) => { d[k] = ev.target.checked; } }), t))),
     field('Регрессия (проще)', input(d.regression, (v) => { d.regression = v; }, { list: 'exlist2' })),
     field('Прогрессия (сложнее)', input(d.progression, (v) => { d.progression = v; }, { list: 'exlist2' })),
-    h('div', { class: 'grid2' },
-      field('Флаг ограничения', select([['', 'Нет'], ...FLAGS], d.flag, (v) => { d.flag = v || null; })),
-      field('Видео (ссылка)', input(d.video, (v) => { d.video = v; }, { type: 'url', placeholder: 'https://…' }))),
+    field('Флаг ограничения', select([['', 'Нет'], ...FLAGS], d.flag, (v) => { d.flag = v || null; })),
+    enField,
+    field('Видео (ссылка)', input(d.video, (v) => { d.video = v; }, { type: 'url', placeholder: 'https://…' })),
     field('Заметки тренера', input(d.notes, (v) => { d.notes = v; })),
     h('datalist', { id: 'exlist2' }, S.data.exercises.map((x) => h('option', { value: x.name })))),
   (wrap) => [
