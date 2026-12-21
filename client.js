@@ -4,6 +4,8 @@ import {
   weekSchedule, rowsFor, workoutsWithRows, dayName, weekday, weekStart, placeOf, targetReps, weightHint,
 } from './logic.js';
 import { demoShare } from './demo.js';
+// iOS Safari включает :active только если на странице есть touchstart
+document.addEventListener('touchstart', () => {}, { passive: true });
 
 const root = document.getElementById('cl');
 const token = (location.pathname.match(/^\/c\/([A-Za-z0-9_-]+)/) || [])[1] || new URLSearchParams(location.search).get('k') || '';

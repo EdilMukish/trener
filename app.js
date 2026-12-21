@@ -7,7 +7,7 @@ import {
 } from './logic.js';
 import { demoApi } from './demo.js';
 
-const APP_VERSION = 'v12'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v13'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -61,6 +61,7 @@ const ICONS = {
   spark: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3ZM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z',
   down: 'M12 5v14M6 13l6 6 6-6', up: 'M12 19V5M6 11l6-6 6 6', x: 'M6 6l12 12M18 6L6 18',
   fill: 'M4 12h14M13 6l6 6-6 6', back: 'M15 6l-6 6 6 6', alert: 'M12 8v5M12 16.5v.5M10.3 3.9 2.6 17.4A2 2 0 0 0 4.3 20.4h15.4a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z',
+  copy: 'M9 9h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1ZM5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1',
   clock: 'M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z', info: 'M12 11v5M12 8v.5M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
 };
 function icon(name, label) {
@@ -207,6 +208,8 @@ async function checkVersion() {
     if (v.version && v.version !== APP_VERSION) location.reload();
   } catch { /* офлайн */ }
 }
+// iOS Safari включает :active только если на странице есть touchstart, без этого нажатия не анимируются
+document.addEventListener('touchstart', () => {}, { passive: true });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkVersion(); });
 
 // ---------- Данные ----------
@@ -388,7 +391,10 @@ function sheet(title, body, actions) {
 
   wrap.append(box);
   document.body.append(wrap);
-  wrap.querySelector('input,select')?.focus();
+  // Шторка выезжает снизу: фокус на поле в этот момент прокручивал её до конца.
+  // Открываем всегда сверху, а клавиатуру на телефоне сами не поднимаем.
+  box.scrollTop = 0;
+  if (matchMedia('(hover: hover) and (pointer: fine)').matches) wrap.querySelector('input,select')?.focus({ preventScroll: true });
   return wrap;
 }
 
@@ -1125,6 +1131,15 @@ function tabProfile(c) {
 }
 
 // ---------- Библиотека ----------
+async function copyText(text, done) {
+  try { await navigator.clipboard.writeText(text); toast(done); }
+  catch {
+    const t = h('textarea', { value: text, readonly: true, style: 'position:fixed;opacity:0' });
+    document.body.append(t); t.select();
+    const ok = document.execCommand('copy'); t.remove();
+    toast(ok ? done : 'Не получилось скопировать', !ok);
+  }
+}
 function viewLibrary() {
   const patterns = [...new Set(S.data.exercises.map((e) => e.pattern).filter(Boolean))];
   const q = S.libQ.trim().toLowerCase();
@@ -1135,10 +1150,12 @@ function viewLibrary() {
     h('div', { class: 'grid2', style: 'margin-bottom:10px' },
       h('input', { class: 'input', id: 'libq', placeholder: `Поиск среди ${S.data.exercises.length}`, value: S.libQ, oninput: (e) => { S.libQ = e.target.value; const pos = e.target.selectionStart; render(); const el = $('#libq'); el.focus(); el.setSelectionRange(pos, pos); } }),
       select([['', 'Все паттерны'], ...patterns], S.libPattern, (v) => { S.libPattern = v; render(); })),
-    h('div', { class: 'cards' }, list.slice(0, 300).map((e) => h('button', { class: 'card card--link', onclick: () => exerciseSheet(e) },
-      h('div', { style: 'font-weight:700', text: e.name }),
-      h('div', { class: 'client__meta' }, chip(e.pattern || '—'), e.flag ? chip(e.flag, 'warn') : null,
-        chip([e.home && 'Дом', e.outdoor && 'Площадка', e.gym && 'Зал'].filter(Boolean).join(' · ') || '—', 'muted'))))),
+    h('div', { class: 'cards' }, list.slice(0, 300).map((e) => h('div', { class: 'libcard' },
+      h('button', { class: 'card card--link', onclick: () => exerciseSheet(e) },
+        h('div', { class: 'libcard__name', text: e.name }),
+        h('div', { class: 'client__meta' }, chip(e.pattern || '—'), e.flag ? chip(e.flag, 'warn') : null,
+          chip([e.home && 'Дом', e.outdoor && 'Площадка', e.gym && 'Зал'].filter(Boolean).join(' · ') || '—', 'muted'))),
+      h('button', { class: 'icon libcard__copy', 'aria-label': `Скопировать название: ${e.name}`, title: 'Скопировать название', onclick: () => copyText(e.name, 'Название скопировано') }, icon('copy'))))),
   ];
 }
 

@@ -67,6 +67,8 @@ input, textarea { caret-color: var(--blue); }
   transition: background .15s, border-color .15s, transform 160ms var(--ease-out), box-shadow .15s;
 }
 /* Отклик на нажатие: всё, что нажимается, чуть сжимается */
+:where(button:not([disabled]), .select, label.check) { transition: transform 160ms var(--ease-out), background-color .15s, border-color .15s, color .15s, box-shadow .15s, opacity .15s; }
+:where(button:not([disabled])):active { transform: scale(0.97); }
 .btn:active, .card--link:active, .alert:active, .tab:active, .seg button:active, .icon:active, .load .fill:active, .yn button:active, .check:active, .back:active { transform: scale(0.97); }
 .card--link, .alert, .tab, .seg button, .icon, .load .fill, .yn button, .check, .back { transition-property: background, border-color, color, box-shadow, transform; transition-duration: .15s, .15s, .15s, .15s, 160ms; transition-timing-function: ease, ease, ease, ease, var(--ease-out); }
 .btn--primary { background: var(--blue); color: var(--blue-ink); border-color: var(--blue); }
@@ -128,8 +130,12 @@ input.input[type="date"]::-webkit-date-and-time-value { text-align: left; margin
 
 /* ---------- Карточки ---------- */
 .card { background: var(--surface); padding: 16px; border-radius: var(--radius); border: 1px solid var(--line); }
-.card--link { display: block; text-align: left; width: 100%; transition: border-color .15s, box-shadow .15s; }
+.card--link { display: block; text-align: left; width: 100%; }
 @media (hover: hover) { .card--link:hover { border-color: var(--line-strong); box-shadow: var(--shadow); } }
+.libcard { position: relative; }
+.libcard .card--link { height: 100%; padding-right: 56px; }
+.libcard__name { font-weight: 700; }
+.libcard__copy { position: absolute; top: 6px; right: 6px; }
 .cards { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); }
 .client__name { font-weight: 700; font-size: 17px; letter-spacing: -.01em; }
 .client__goal { color: var(--ink); font-size: 14px; margin-top: 2px; }
@@ -153,7 +159,7 @@ input.input[type="date"]::-webkit-date-and-time-value { text-align: left; margin
 .lane__lbl { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-top: 6px; }
 
 .alerts { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
-.alert { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; text-align: left; width: 100%; border-radius: var(--radius-s); background: var(--surface); border: 1px solid var(--line); transition: border-color .15s; }
+.alert { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; text-align: left; width: 100%; border-radius: var(--radius-s); background: var(--surface); border: 1px solid var(--line); }
 .alert .ico { margin-top: 2px; }
 .alert b { display: block; font-weight: 600; }
 .alert--bad { background: var(--bad-soft); border-color: #f6cdb9; }
@@ -303,7 +309,8 @@ input.input[type="date"]::-webkit-date-and-time-value { text-align: left; margin
 .flash:empty { display: none; }
 
 @media (prefers-reduced-motion: reduce) {
-  .btn:active, .card--link:active, .alert:active, .tab:active, .seg button:active, .icon:active, .load .fill:active, .yn button:active, .check:active, .back:active { transform: none; }
+  .btn:active, .card--link:active, .alert:active, .tab:active, .seg button:active, .icon:active, .load .fill:active, .yn button:active, .check:active, .back:active, :where(button):active { transform: none; }
+  :where(button):active { opacity: .7; }
   .sheet__box, .toast { transition: opacity 200ms ease; }
   .sheet.is-closing .sheet__box { transform: none; opacity: 0; }
   .toast--out { transform: translateX(-50%); }
