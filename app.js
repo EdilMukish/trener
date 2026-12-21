@@ -8,7 +8,7 @@ import {
 import { demoApi } from './demo.js';
 import { nameEn, nameRu, youtubeSearch } from './names-en.js';
 
-const APP_VERSION = 'v24'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v25'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -327,6 +327,9 @@ function rerenderList() {
 function openClient(c, alert) {
   if (alert && /Боль|Регресс/.test(alert.text)) S.tab[c.id] = 'progress';
   if (alert && /мезоцикл/.test(alert.text)) S.tab[c.id] = 'program';
+  // Открываем на текущем мезоцикле; «Пора готовить мезоцикл N» — сразу на N.
+  const next = alert && alert.text.match(/мезоцикл (\d)/);
+  if (next) S.meso[c.id] = Number(next[1]); else delete S.meso[c.id];
   go(`#/c/${c.id}`);
 }
 
@@ -341,7 +344,7 @@ function clientCard(c, st) {
   if (st.down) meta.push(chip(`↓ ${st.down}`, 'bad'));
   if (st.regress.length) meta.push(chip('Регресс', 'bad'));
   if (st.pain.length) meta.push(chip('Боль', 'bad'));
-  return h('button', { class: 'card card--link', onclick: () => go(`#/c/${c.id}`) },
+  return h('button', { class: 'card card--link', onclick: () => openClient(c) },
     h('div', { class: 'client__name', text: c.name }),
     h('div', { class: 'client__goal', text: c.goal || 'Цель не указана' }),
     schemeOf(c) ? h('div', { class: 'client__scheme', text: `Схема: ${schemeOf(c).name}` }) : null,
@@ -552,6 +555,26 @@ async function shareSheet(c) {
   ]);
 }
 
+// Черновики записей: введённое не теряется при смене вкладки, перерисовке и перезагрузке.
+// Хранятся 3 дня, стираются после сохранения или по «Сбросить».
+const DRAFT_TTL = 3 * 864e5;
+function draftGet(key) {
+  try {
+    const d = JSON.parse(localStorage.getItem(key) || 'null');
+    if (!d || Date.now() - d.at > DRAFT_TTL) { localStorage.removeItem(key); return null; }
+    return d;
+  } catch { return null; }
+}
+function draftPut(key, rows) {
+  const has = Object.values(rows).some((d) => d.weight !== '' || d.reps !== '' || d.rir !== '' || d.pain !== '' || d.comment);
+  try { has ? localStorage.setItem(key, JSON.stringify({ at: Date.now(), rows })) : localStorage.removeItem(key); } catch {}
+}
+function draftDrop(key) { try { localStorage.removeItem(key); } catch {} }
+function draftAgo(at) {
+  const m = Math.round((Date.now() - at) / 6e4);
+  return m < 1 ? 'только что' : m < 60 ? `${m} мин назад` : m < 1440 ? `${Math.round(m / 60)} ч назад` : 'вчера или раньше';
+}
+
 // ---------- Вкладка «Тренировка»: запись результатов в зале ----------
 function tabLog(c) {
   const scheme = schemeOf(c);
@@ -567,6 +590,11 @@ function tabLog(c) {
   const list = rowsFor(rows, meso, sel.workout);
   const logs = logsOf(c);
   const drafts = new Map();
+  const dKey = `trener.draft.${c.id}.${sel.date}`;
+  const stored = draftGet(dKey);
+  const keep = () => draftPut(dKey, Object.fromEntries([...draftAll.entries()].map(([id, d]) => [id, { weight: d.weight, reps: d.reps, rir: d.rir, pain: d.pain, comment: d.comment }])));
+  // все упражнения дня (из любой тренировки), чтобы смена Т1/Т2 не стирала чужой черновик
+  const draftAll = new Map(Object.entries(stored?.rows || {}));
 
   const controls = h('div', { class: 'grid3' },
     field('Неделя', select(Array.from({ length: WEEKS }, (_, i) => [i + 1, `${i + 1}${i + 1 === wi.week ? ' · сейчас' : ''}`]), sel.week, (v) => { sel.week = Number(v); render(); })),
@@ -577,8 +605,9 @@ function tabLog(c) {
     const p = planFor(r, sel.week, c, scheme);
     const existing = logs.find((l) => l.plan_row_id === r.id && l.date === sel.date);
     const prev = logs.filter((l) => l.name === r.name && (l.date < sel.date || (l.date === sel.date && l.plan_row_id !== r.id))).sort((a, b) => (a.date < b.date ? 1 : -1))[0];
-    const d = { weight: existing?.weight ?? '', reps: existing?.reps ?? '', rir: existing?.rir ?? '', pain: existing?.pain ?? '', comment: existing?.comment ?? '', id: existing?.id };
+    const d = { weight: existing?.weight ?? '', reps: existing?.reps ?? '', rir: existing?.rir ?? '', pain: existing?.pain ?? '', comment: existing?.comment ?? '', id: existing?.id, ...(draftAll.get(r.id) || {}) };
     drafts.set(r.id, d);
+    draftAll.set(r.id, d);
     const hintEl = h('div', { class: 'hint' });
     const actEl = h('div', { class: 'row' });
     const update = () => {
@@ -604,7 +633,7 @@ function tabLog(c) {
       }
     };
     const num = (key, label, props = {}) => h('label', {}, h('span', { class: 'prow__lbl', text: label }),
-      h('input', { class: 'input num', inputmode: 'decimal', value: d[key], placeholder: props.ph ?? '', oninput: (e) => { d[key] = e.target.value.replace(',', '.'); update(); } }));
+      h('input', { class: 'input num', inputmode: 'decimal', value: d[key], placeholder: props.ph ?? '', oninput: (e) => { d[key] = e.target.value.replace(',', '.'); update(); keep(); } }));
     update();
     const warns = rowWarnings(exOf(r), activeFlags(c), placeOf(c, meso, sel.workout));
     return h('div', { class: 'lrow' },
@@ -615,7 +644,7 @@ function tabLog(c) {
         r.note ? h('div', { class: 'lrow__prev', text: r.note }) : null),
       h('div', { class: 'lrow__inputs' },
         num('weight', 'Вес, кг', { ph: p.weight ?? '' }), num('reps', 'Повторы', { ph: targetReps(p.reps) ?? '' }), num('rir', 'Запас'), num('pain', 'Боль 0–10')),
-      h('input', { class: 'input', value: d.comment, placeholder: 'Комментарий', oninput: (e) => { d.comment = e.target.value; } }),
+      h('input', { class: 'input', value: d.comment, placeholder: 'Комментарий', oninput: (e) => { d.comment = e.target.value; keep(); } }),
       hintEl, actEl);
   });
 
@@ -636,6 +665,8 @@ function tabLog(c) {
         const i = S.data.logs.findIndex((l) => l.id === out.id);
         if (i >= 0) S.data.logs[i] = out; else S.data.logs.unshift(out);
       }
+      for (const r of todo) draftAll.delete(r.id);
+      keep();
       toast(`Тренировка сохранена: ${todo.length} упр.`);
       render();
     } catch (e) {
@@ -653,6 +684,9 @@ function tabLog(c) {
       info.reps_rest ? chip(info.reps_rest) : null,
       meta.type === 'Разгрузка' ? chip('Разгрузочная неделя', 'info') : null),
     info.goal ? h('p', { class: 'muted small', style: 'margin:0 0 12px', text: info.goal }) : null,
+    stored && list.some((r) => stored.rows[r.id]) ? h('div', { class: 'draft-note' },
+      h('span', { text: `Восстановлен несохранённый ввод, ${draftAgo(stored.at)}` }),
+      h('button', { class: 'btn btn--ghost btn--small', text: 'Сбросить', onclick: () => { draftDrop(dKey); render(); } })) : null,
     list.length ? cards : h('div', { class: 'empty', text: 'В этой тренировке нет упражнений' }),
     list.length ? h('div', { class: 'sticky-save' }, h('button', { class: 'btn btn--primary', text: 'Сохранить тренировку', onclick: (e) => saveAll(e.currentTarget) })) : null);
 }
@@ -742,7 +776,9 @@ function SCHEME_REPS(c, m) {
 
 function tabProgram(c) {
   const scheme = schemeOf(c);
-  const m = S.meso[c.id] || mesoOf(Math.max(1, weekInfo(c.start_date, today()).week || 1));
+  const wk = weekInfo(c.start_date, today());
+  const nowMeso = wk.started && !wk.finished ? wk.meso : 0;
+  const m = S.meso[c.id] || nowMeso || 1;
   const info = mesoInfo(c, scheme, m);
   const own = (c.meso || [])[m - 1] || {};
   const rows = rowsOf(c);
@@ -758,7 +794,8 @@ function tabProgram(c) {
     field('Дата старта', input(c.start_date, async (v) => { await save('clients', { id: c.id, start_date: v || null }); render(); }, { type: 'date' })));
 
   const mesoTabs = h('div', { class: 'row', style: 'margin-bottom:12px' },
-    h('div', { class: 'seg' }, [1, 2, 3].map((i) => h('button', { class: i === m ? 'is-active' : '', text: `МЦ${i} · нед. ${i * 4 - 3}–${i * 4}`, onclick: () => { S.meso[c.id] = i; render(); } }))),
+    h('div', { class: 'seg' }, [1, 2, 3].map((i) => h('button', { class: [i === m ? 'is-active' : '', i === nowMeso ? 'is-now' : ''].filter(Boolean).join(' ') || null, title: i === nowMeso ? 'Клиент сейчас в этом мезоцикле' : null, onclick: () => { S.meso[c.id] = i; render(); } },
+      i === nowMeso ? h('span', { class: 'seg__now', 'aria-hidden': 'true' }) : null, `МЦ${i} · нед. ${i * 4 - 3}–${i * 4}`, i === nowMeso ? h('span', { class: 'sr-only', text: ' (сейчас)' }) : null))),
     h('span', { class: 'spacer' }),
     h('button', { class: 'btn btn--small', text: 'ИИ: составить', onclick: () => aiProgramSheet(c, m) }),
     m > 1 ? h('button', { class: 'btn btn--small', text: `Скопировать из МЦ${m - 1}`, onclick: () => copyMeso(c, m - 1, m) }) : null);

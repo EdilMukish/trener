@@ -71,6 +71,28 @@ function todayPlan(c, scheme, rows, now) {
   return { wi, week: wi.week, item: null };
 }
 
+// Черновики записей: введённое не теряется при смене вкладки, перерисовке и перезагрузке.
+// Хранятся 3 дня, стираются после сохранения или по «Сбросить».
+const DRAFT_TTL = 3 * 864e5;
+function draftGet(key) {
+  try {
+    const d = JSON.parse(localStorage.getItem(key) || 'null');
+    if (!d || Date.now() - d.at > DRAFT_TTL) { localStorage.removeItem(key); return null; }
+    return d;
+  } catch { return null; }
+}
+function draftPut(key, rows) {
+  const has = Object.values(rows).some((d) => d.weight !== '' || d.reps !== '' || d.rir !== '' || d.pain !== '' || d.comment);
+  try { has ? localStorage.setItem(key, JSON.stringify({ at: Date.now(), rows })) : localStorage.removeItem(key); } catch {}
+}
+function draftDrop(key) { try { localStorage.removeItem(key); } catch {} }
+function draftAgo(at) {
+  const m = Math.round((Date.now() - at) / 6e4);
+  return m < 1 ? 'только что' : m < 60 ? `${m} мин назад` : m < 1440 ? `${Math.round(m / 60)} ч назад` : 'вчера или раньше';
+}
+const cKey = () => `trainee.cdraft.${token}.${isoDate(new Date())}`;
+const cKeep = () => draftPut(cKey(), S.drafts);
+
 function render() {
   const { client: c, scheme, rows, warmups } = S.data;
   const now = new Date();
@@ -108,6 +130,7 @@ function logFields(r, p, logWeek, c, scheme) {
   const today = isoDate(new Date());
   const saved = (S.data.logs || []).find((l) => l.plan_row_id === r.id && l.date === today);
   const prev = (S.data.logs || []).filter((l) => l.name === r.name && l.date < today)[0];
+  if (!S.restored) { S.restored = draftGet(cKey()); Object.assign(S.drafts, S.restored?.rows || {}); S.restored ||= { rows: {} }; }
   const d = S.drafts[r.id] ||= { weight: saved?.weight ?? '', reps: saved?.reps ?? '', rir: saved?.rir ?? '', pain: saved?.pain ?? '', comment: saved?.comment ?? '' };
   const hintEl = h('div', { class: 'hint' });
   const upd = () => {
@@ -117,12 +140,12 @@ function logFields(r, p, logWeek, c, scheme) {
     hintEl.textContent = hint?.tone === 'bad' ? 'Боль: остановитесь и напишите тренеру' : (hint?.text || '');
   };
   const box = (key, label, ph) => h('label', {}, h('span', { class: 'prow__lbl', text: label }),
-    h('input', { class: 'input num', inputmode: 'decimal', value: d[key], placeholder: ph ?? '', oninput: (e) => { d[key] = e.target.value.replace(',', '.'); upd(); } }));
+    h('input', { class: 'input num', inputmode: 'decimal', value: d[key], placeholder: ph ?? '', oninput: (e) => { d[key] = e.target.value.replace(',', '.'); upd(); cKeep(); } }));
   upd();
   return h('div', { style: 'margin-top:12px;display:grid;gap:8px' },
     prev ? h('div', { class: 'small muted num', text: `Прошлый раз ${fmtDay(prev.date)}: ${fmtWeight(prev.weight)} × ${prev.reps ?? '—'}, запас ${prev.rir ?? '—'}` }) : null,
     h('div', { class: 'lrow__inputs' }, box('weight', 'Вес, кг', p.weight ?? ''), box('reps', 'Повторы', targetReps(p.reps) ?? ''), box('rir', 'Запас'), box('pain', 'Боль 0–10')),
-    h('input', { class: 'input', value: d.comment, placeholder: 'Как прошло (по желанию)', oninput: (e) => { d.comment = e.target.value; } }),
+    h('input', { class: 'input', value: d.comment, placeholder: 'Как прошло (по желанию)', oninput: (e) => { d.comment = e.target.value; cKeep(); } }),
     hintEl);
 }
 
@@ -146,6 +169,8 @@ async function saveLogs(list, logWeek, btn) {
       S.data.logs = (S.data.logs || []).filter((x) => !(x.plan_row_id === l.plan_row_id && x.date === l.date));
       S.data.logs.unshift(l);
     }
+    for (const d of rows) delete S.drafts[d.plan_row_id];
+    cKeep();
     flash(btn, `Сохранено: ${data.saved}. Тренер увидит результаты.`, true);
   } catch (e) {
     flash(btn, e.message);
