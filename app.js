@@ -8,7 +8,7 @@ import {
 import { demoApi } from './demo.js';
 import { nameEn, nameRu, youtubeSearch } from './names-en.js';
 
-const APP_VERSION = 'v18'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v19'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -1229,9 +1229,10 @@ function exerciseSheet(e) {
     enCopy.hidden = !en;
   };
   showEn();
-  const enField = h('div', { class: 'field' }, h('span', { text: 'Название на английском, для поиска видео' }), h('div', { class: 'en-name' }, enText, enCopy), h('div', { class: 'yt-row' }, enYt, ruYt));
+  const enField = h('div', { class: 'field en-field' }, h('div', { class: 'en-name' }, enText, enCopy), h('div', { class: 'yt-row' }, enYt, ruYt));
   sheet(e.id ? 'Упражнение' : 'Новое упражнение', h('div', { class: 'meso-box' },
     field('Название', input(d.name, (v) => { d.name = v; showEn(); })),
+    enField,
     h('div', { class: 'grid2' },
       field('Паттерн', select([['', '—'], ...patterns], d.pattern, (v) => { d.pattern = v; })),
       field('Инвентарь', input(d.equipment, (v) => { d.equipment = v; }))),
@@ -1240,7 +1241,6 @@ function exerciseSheet(e) {
     field('Регрессия (проще)', input(d.regression, (v) => { d.regression = v; }, { list: 'exlist2' })),
     field('Прогрессия (сложнее)', input(d.progression, (v) => { d.progression = v; }, { list: 'exlist2' })),
     field('Флаг ограничения', select([['', 'Нет'], ...FLAGS], d.flag, (v) => { d.flag = v || null; })),
-    enField,
     field('Заметки тренера', input(d.notes, (v) => { d.notes = v; })),
     h('datalist', { id: 'exlist2' }, S.data.exercises.map((x) => h('option', { value: x.name })))),
   (wrap) => [
