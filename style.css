@@ -579,3 +579,27 @@ a.back { text-decoration: none; }
 @media (max-width: 767.98px) {
   .next-step .btn { width: 100%; }
 }
+
+/* Подэкран клиента (анкета, запись тренировки): назад к вкладке + заголовок. */
+.subhead { display: grid; justify-items: start; gap: 0; margin: -8px 0 16px; }
+.subhead .h2 { margin: 0; }
+
+/* Лента тренировок: строка-сводка, по нажатию раскрывается список упражнений. */
+.sess { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); margin-bottom: 8px; }
+.sess > summary { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto auto; align-items: center; gap: 8px 12px; min-height: 44px; padding: 12px 16px; cursor: pointer; list-style: none; }
+.sess > summary::-webkit-details-marker { display: none; }
+.sess > summary::after { content: ''; width: 8px; height: 8px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); margin-left: 4px; transition: transform var(--motion-150) var(--ease-out); }
+.sess[open] > summary::after { transform: rotate(-135deg); }
+.sess__date { width: 64px; font-size: 14px; color: var(--muted); }
+.sess__main { display: grid; gap: 2px; min-width: 0; }
+.sess__tags { display: flex; gap: 8px; flex-wrap: wrap; }
+.sess__list { list-style: none; margin: 0; padding: 0 16px 12px; display: grid; gap: 4px; border-top: 1px solid var(--line); padding-top: 12px; }
+.sess__list li { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; }
+.sess__list li > :last-child { white-space: nowrap; }
+@media (max-width: 767.98px) {
+  .sess__date { width: auto; }
+  .sess > summary { grid-template-columns: auto minmax(0, 1fr) auto; padding: 12px; }
+  .sess__tags { grid-column: 2; grid-row: 2; }
+  .sess > summary::after { grid-column: 3; grid-row: 1; }
+}
+@media (prefers-reduced-motion: reduce) { .sess > summary::after { transition: none; } }

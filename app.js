@@ -8,7 +8,7 @@ import {
 import { demoApi } from './demo.js';
 import { nameEn, nameRu, youtubeSearch } from './names-en.js';
 
-const APP_VERSION = 'v36'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v37'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -747,7 +747,7 @@ function rerenderList() {
 }
 
 function openClient(c, alert) {
-  if (alert && /Боль|Регресс/.test(alert.text)) S.tab[c.id] = 'progress';
+  if (alert && /Боль|Регресс/.test(alert.text)) S.tab[c.id] = 'history';
   if (alert && /мезоцикл|Программа не/.test(alert.text)) S.tab[c.id] = 'program';
   // Открываем на текущем мезоцикле; «Пора готовить мезоцикл N» — сразу на N.
   const next = alert && alert.text.match(/мезоцикл (\d)/);
@@ -970,7 +970,9 @@ function nextMonday() {
 }
 
 // ---------- Клиент ----------
-const TABS = [['profile', 'Анкета'], ['program', 'Программа'], ['log', 'Журнал'], ['progress', 'Прогресс'], ['ai', 'Помощник']];
+// Три вкладки: план, факт, подсказки. Анкета и запись тренировки — подэкраны со своей кнопкой «назад».
+const TABS = [['program', 'Программа'], ['history', 'Журнал'], ['ai', 'Помощник']];
+const SUBVIEWS = { profile: { title: 'Анкета' }, log: { title: 'Запись тренировки', parent: 'history' } };
 
 // Путь работы с клиентом: анкета → программа → отправка → мониторинг ↔ правки.
 // Первые три шага делаются один раз, дальше цикл до конца 12 недель.
@@ -986,11 +988,11 @@ function clientFlow(c, st) {
     { n: 1, name: 'Анкета', done: anketa, hint: anketa ? 'Заполнена' : 'PAR-Q и FMS', go: () => { S.tab[c.id] = 'profile'; render(); } },
     { n: 2, name: 'Программа', done: rows > 0, hint: rows ? `${rows} ${plural(rows, 'упражнение', 'упражнения', 'упражнений')}` : 'Не составлена', go: () => { S.tab[c.id] = 'program'; render(); } },
     { n: 3, name: 'Отправка', done: sent, hint: sent ? 'Ссылка у клиента' : 'Не отправлена', go: (e) => shareSheet(c, e.currentTarget) },
-    { n: 4, name: 'Мониторинг', done: false, warn: !!idle, hint: idle ? idle.text : last, go: () => { S.tab[c.id] = 'progress'; render(); } },
+    { n: 4, name: 'Мониторинг', done: false, warn: !!idle, hint: idle ? idle.text : last, go: () => { S.tab[c.id] = 'history'; render(); } },
     { n: 5, name: 'Правки', done: false, warn: !!fix, hint: fix ? fix.text : 'Пока не нужны', go: () => {
       const next = fix && fix.text.match(/мезоцикл (\d)/);
       if (next) S.meso[c.id] = Number(next[1]);
-      S.tab[c.id] = /Боль|Регресс/.test(fix?.text || '') ? 'progress' : 'program'; render();
+      S.tab[c.id] = /Боль|Регресс/.test(fix?.text || '') ? 'history' : 'program'; render();
     } },
   ];
   // Недозаполненная анкета не держит работающего клиента на шаге 1: она просто остаётся без галочки.
@@ -998,30 +1000,107 @@ function clientFlow(c, st) {
   return { steps, cur, anketa, rows, sent };
 }
 
+// Главное из анкеты, что нужно на каждой тренировке: допуск, ограничения, FMS.
+function anketaBrief(c, flow) {
+  const ps = parqStatus(Array.from({ length: 7 }, (_, i) => (c.parq || [])[i] ?? null));
+  const fms = fmsResult(c.fms);
+  const flags = activeFlags(c);
+  const asym = fms.rows.filter((x) => x.asym).length;
+  return [
+    ps.tone === 'bad' ? chip('PAR-Q: нужен допуск врача', 'bad') : null,
+    flags.length ? chip(`Ограничения: ${flags.join(', ')}`, 'warn') : null,
+    fms.complete ? chip(`FMS ${fms.total} из 21${asym ? `, асимметрия в ${asym} ${plural(asym, 'тесте', 'тестах', 'тестах')}` : ''}`, fms.risk ? 'warn' : 'muted') : null,
+    flow.anketa ? null : chip('Анкета не заполнена', 'info'),
+  ];
+}
+
 function viewClient(c) {
   const st = clientStatus(c, schemeOf(c), logsOf(c), today());
   const flow = clientFlow(c, st);
-  // Новый клиент открывается на первом незаконченном шаге, рабочий — на записи тренировки.
-  let tab = S.tab[c.id] || (flow.rows ? 'log' : flow.anketa ? 'program' : 'profile');
+  // Новый клиент открывается на анкете, клиент без программы — на программе, рабочий — на тренировках.
+  let tab = S.tab[c.id] || (!flow.anketa && !flow.rows ? 'profile' : flow.rows ? 'history' : 'program');
   if (tab === 'weeks') tab = 'program'; // «Недели» теперь внутри «Программы»
+  if (tab === 'progress') tab = 'history'; // «Прогресс» теперь внутри «Журнала»
+  const sub = SUBVIEWS[tab];
+  const open = (id) => { S.tab[c.id] = id; render(); };
   const head = h('div', {},
     h('button', { class: 'back', onclick: () => go('#/') }, icon('back'), 'Клиенты'),
     h('div', { class: 'row', style: 'margin-top:8px;align-items:flex-start' },
       h('div', { style: 'flex:1;min-width:220px' },
         h('h1', { class: 'h1', text: c.name }),
-        h('div', { class: 'muted', style: 'margin-top:8px', text: [c.goal, schemeOf(c)?.name].filter(Boolean).join(' · ') || 'Цель не указана' })),
+        h('div', { class: 'muted', style: 'margin-top:8px', text: [c.goal, schemeOf(c)?.name].filter(Boolean).join(', ') || 'Цель не указана' })),
       h('div', { class: 'row' },
+        tab === 'profile' ? null : h('button', { class: 'btn btn--small', onclick: () => open('profile'), text: 'Анкета' }),
         h('button', { class: 'btn btn--small', onclick: (e) => shareSheet(c, e.currentTarget), text: 'Поделиться ссылкой' }),
         h('button', { class: 'btn btn--ghost btn--small', text: c.archived ? 'Вернуть из архива' : 'В архив', onclick: async () => { await save('clients', { id: c.id, archived: !c.archived }); render(); } }))),
     h('div', { class: 'client__meta' },
-      chip(formatOf(c).label + (selfLogs(c) ? ' · отмечает сам' : ''), 'muted'),
-      st.started && !st.finished ? chip(`Неделя ${st.week} из ${WEEKS} · МЦ${st.meso}`) : null,
+      chip(formatOf(c).label + (selfLogs(c) ? ', отмечает сам' : ''), 'muted'),
+      st.started && !st.finished ? chip(`Неделя ${st.week} из ${WEEKS}, МЦ${st.meso}`) : null,
       !st.started && c.start_date ? chip(`Старт ${fmtDay(c.start_date)}`, 'info') : null,
+      anketaBrief(c, flow),
       st.alerts.map((a) => chip(a.text, a.tone === 'info' ? 'info' : a.tone))));
+  const active = sub ? sub.parent : tab;
   const tabs = tabKeys(h('nav', { class: 'tabs', role: 'tablist', 'aria-label': 'Разделы клиента' }, TABS.map(([id, name]) =>
-    h('button', { class: `tab${tab === id ? ' is-active' : ''}`, role: 'tab', text: name, onclick: () => { S.tab[c.id] = id; render(); } }))));
-  const body = { log: tabLog, program: tabProgram, progress: tabProgress, profile: tabProfile, ai: tabChat }[tab](c);
-  return [topBar(h('button', { class: 'btn btn--ghost btn--small', onclick: () => go('#/lib'), text: 'Упражнения' }), refBook()), head, tabs, body];
+    h('button', { class: `tab${active === id ? ' is-active' : ''}`, role: 'tab', 'aria-selected': String(active === id), text: name, onclick: () => open(id) }))));
+  // Подэкран: кнопка назад ведёт к вкладке-родителю (анкета — к программе или тренировкам).
+  const back = sub && (sub.parent || (flow.rows ? 'history' : 'program'));
+  const subHead = sub ? h('div', { class: 'subhead' },
+    h('button', { class: 'back', onclick: () => open(back) }, icon('back'), TABS.find(([id]) => id === back)[1]),
+    h('h2', { class: 'h2', text: sub.title })) : null;
+  const body = { log: tabLog, program: tabProgram, history: tabHistory, profile: tabProfile, ai: tabChat }[tab](c);
+  return [topBar(h('button', { class: 'btn btn--ghost btn--small', onclick: () => go('#/lib'), text: 'Упражнения' }), refBook()), head, tabs, subHead, body];
+}
+
+// ---------- Вкладка «Журнал»: запись, история и прогресс ----------
+// Одна тренировка = записи одного дня по одной тренировке программы от одного автора.
+function sessionsOf(c) {
+  const map = new Map();
+  for (const l of logsOf(c)) {
+    const key = `${l.date}|${l.workout}|${l.by_client ? 1 : 0}`;
+    if (!map.has(key)) map.set(key, { date: l.date, workout: l.workout, week: l.week, by_client: !!l.by_client, items: [] });
+    map.get(key).items.push(l);
+  }
+  return [...map.values()].sort((a, b) => String(b.date).localeCompare(String(a.date)));
+}
+
+function tabHistory(c) {
+  if (!rowsOf(c).length) return emptyState('Программа ещё пустая', 'Тренировки записываются по упражнениям программы. Сначала составь её.',
+    act('Составить программу', () => { S.tab[c.id] = 'program'; render(); }, true));
+  const all = sessionsOf(c);
+  const more = S.histMore?.[c.id];
+  const shown = more ? all : all.slice(0, 5);
+  const record = h('div', { class: 'next-step', style: 'margin-top:0' },
+    h('p', { text: selfLogs(c)
+      ? 'Клиент отмечает тренировки сам по своей ссылке. Тренировал лично? Запиши результат здесь.'
+      : 'Тренируешь лично? Записывай веса и повторы прямо на тренировке.' }),
+    h('button', { class: 'btn btn--primary', text: 'Записать тренировку', onclick: () => { S.tab[c.id] = 'log'; render(); } }));
+  const item = (s) => {
+    const pain = Math.max(0, ...s.items.map((l) => Number(l.pain) || 0));
+    const n = new Set(s.items.map((l) => l.name)).size;
+    return h('details', { class: 'sess' },
+      h('summary', {},
+        h('span', { class: 'sess__date num', text: fmtDay(s.date) }),
+        h('span', { class: 'sess__main' },
+          h('b', { text: s.workout || 'Тренировка' }),
+          h('span', { class: 'muted small', text: `${s.week ? `неделя ${s.week}, ` : ''}${n} ${plural(n, 'упражнение', 'упражнения', 'упражнений')}` })),
+        h('span', { class: 'sess__tags' },
+          pain ? chip(`Боль ${pain}`, pain >= 4 ? 'bad' : 'warn') : null,
+          chip(s.by_client ? 'Отметил клиент' : 'Записал тренер', s.by_client ? 'info' : 'muted'))),
+      h('ul', { class: 'sess__list' }, s.items.map((l) => h('li', {},
+        h('span', { text: shortName(l.name) }),
+        h('span', { class: 'num muted', text: [l.weight ? fmtWeight(l.weight) : null, l.reps ? `× ${l.reps}` : null].filter(Boolean).join(' ') || 'отмечено' })))));
+  };
+  return h('div', {},
+    record,
+    h('div', { class: 'section' }, h('h2', { class: 'h2', text: 'Последние тренировки' }), all.length ? h('span', { class: 'muted small', text: `всего ${all.length}` }) : null),
+    all.length
+      ? h('div', {}, shown.map(item),
+        all.length > shown.length ? h('button', { class: 'btn btn--ghost btn--small', text: `Показать все ${all.length}`, onclick: () => { (S.histMore ||= {})[c.id] = true; render(); } }) : null)
+      : emptyState('Тренировок пока нет', selfLogs(c)
+        ? 'Когда клиент отметит тренировку по своей ссылке, она появится здесь.'
+        : 'Запиши первую тренировку, и здесь появится история и рост силы.'),
+    all.length ? h('div', { class: 'section' }, h('h2', { class: 'h2', text: 'Прогресс' })) : null,
+    all.length ? tabProgress(c) : null);
 }
 
 // Ссылки клиентам всегда на основной адрес: тестовые адреса Vercel (trainee-xxxx-….vercel.app)
@@ -1084,7 +1163,7 @@ function draftAgo(at) {
   return m < 1 ? 'только что' : m < 60 ? `${m} мин назад` : m < 1440 ? `${Math.round(m / 60)} ч назад` : 'вчера или раньше';
 }
 
-// ---------- Вкладка «Журнал»: запись результатов в зале ----------
+// ---------- Подэкран «Запись тренировки»: результаты в зале ----------
 function tabLog(c) {
   const scheme = schemeOf(c);
   const rows = rowsOf(c);
@@ -1660,7 +1739,7 @@ function aiSwapSheet(c, r, place, flags, siblings) {
   });
 }
 
-// --- Разбор прогресса (карточка на вкладке «Прогресс») ---
+// --- Разбор прогресса (карточка во вкладке «Журнал») ---
 function aiReviewCard(c) {
   const st = AI.review[c.id];
   const out = h('div', { class: 'ai-text', text: st?.text || '' });
@@ -1714,7 +1793,7 @@ function tabChat(c) {
     h('div', { style: 'display:grid;gap:8px;margin-top:8px' }, field('Вопрос помощнику', box), h('div', { class: 'row' }, h('span', { class: 'muted small', text: /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ Enter: отправить' : 'Ctrl+Enter: отправить' }), h('span', { class: 'spacer' }), msgs.length ? h('button', { class: 'btn btn--ghost btn--small', text: 'Очистить', onclick: () => { msgs.length = 0; render(); } }) : null, send)));
 }
 
-// ---------- Вкладка «Прогресс» ----------
+// ---------- Прогресс: нижняя часть вкладки «Журнал» ----------
 function tabProgress(c) {
   const scheme = schemeOf(c);
   const logs = logsOf(c);
@@ -1873,7 +1952,7 @@ function tabProfile(c) {
         field('Инвентарь дома', input(c.equipment, (v) => up({ equipment: v }), { placeholder: 'Гантели 2×8 кг, резинки, турник' }))),
       h('p', { class: 'muted small', style: 'margin:0', text: selfLogs(c)
         ? 'Дома и удалённо клиент сам отмечает результаты по своей ссылке. Новые тренировки по умолчанию идут как «Дом».'
-        : 'В зале результаты записываешь ты во вкладке «Журнал».' }),
+        : 'В зале результаты записываешь ты: вкладка «Журнал», кнопка «Записать тренировку».' }),
     ),
     h('div', { class: 'section' }, h('h2', { class: 'h2', text: 'Скрининг PAR-Q' }), chip(ps.text, ps.tone)),
     PARQ.map((q, i) => h('div', { class: 'q' }, h('span', { text: `${i + 1}. ${q}` }),
