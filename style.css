@@ -237,6 +237,17 @@ label > .field__err { display: block; margin-top: 4px; }
 /* текущий мезоцикл: та же оранжевая метка, что у текущей недели на дорожке */
 .seg__now { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--track); margin-right: 8px; vertical-align: 1px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* Мезоциклы: «МЦ1  нед. 1–4» в строку; на телефоне три равные кнопки, неделя под названием. */
+.seg--meso button { display: inline-flex; align-items: center; gap: 8px; }
+.seg--meso .seg__sub { font-weight: 500; }
+.seg--meso .seg__now { margin-right: 0; }
+.seg--meso button:not(.is-active) .seg__sub { opacity: .8; }
+@media (max-width: 767.98px) {
+  .seg--meso { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
+  .seg--meso button { flex-direction: column; gap: 0; padding: 4px 8px; line-height: 1.25; position: relative; }
+  .seg--meso .seg__sub { font-size: 12px; }
+  .seg--meso .seg__now { position: absolute; top: 8px; left: 8px; margin: 0; }
+}
 .seg button.is-active { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line), 0 1px 3px rgba(22,24,29,.06); }
 
 /* ---------- Программа ---------- */

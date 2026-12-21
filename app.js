@@ -8,7 +8,7 @@ import {
 import { demoApi } from './demo.js';
 import { nameEn, nameRu, youtubeSearch } from './names-en.js';
 
-const APP_VERSION = 'v30'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v31'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -1251,8 +1251,8 @@ function tabProgram(c) {
     field('Дата старта', input(c.start_date, async (v) => { await save('clients', { id: c.id, start_date: v || null }); render(); }, { type: 'date' })));
 
   const mesoTabs = h('div', { class: 'row', style: 'margin-bottom:12px' },
-    h('div', { class: 'seg' }, [1, 2, 3].map((i) => h('button', { class: [i === m ? 'is-active' : '', i === nowMeso ? 'is-now' : ''].filter(Boolean).join(' ') || null, 'data-tip': i === nowMeso ? 'Клиент сейчас в этом мезоцикле' : null, onclick: () => { S.meso[c.id] = i; render(); } },
-      i === nowMeso ? h('span', { class: 'seg__now', 'aria-hidden': 'true' }) : null, `МЦ${i} · нед. ${i * 4 - 3}–${i * 4}`, i === nowMeso ? h('span', { class: 'sr-only', text: ' (сейчас)' }) : null))),
+    h('div', { class: 'seg seg--meso' }, [1, 2, 3].map((i) => h('button', { class: [i === m ? 'is-active' : '', i === nowMeso ? 'is-now' : ''].filter(Boolean).join(' ') || null, 'data-tip': i === nowMeso ? 'Клиент сейчас в этом мезоцикле' : null, onclick: () => { S.meso[c.id] = i; render(); } },
+      i === nowMeso ? h('span', { class: 'seg__now', 'aria-hidden': 'true' }) : null, h('span', { class: 'seg__main', text: `МЦ${i}` }), h('span', { class: 'seg__sub', text: `нед. ${i * 4 - 3}–${i * 4}` }), i === nowMeso ? h('span', { class: 'sr-only', text: ' (сейчас)' }) : null))),
     h('span', { class: 'spacer' }),
     h('button', { class: 'btn btn--small', text: 'Составить с ИИ', onclick: () => aiProgramSheet(c, m) }),
     m > 1 ? h('button', { class: 'btn btn--small', text: `Скопировать из МЦ${m - 1}`, onclick: () => copyMeso(c, m - 1, m) }) : null);
