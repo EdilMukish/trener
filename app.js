@@ -8,7 +8,7 @@ import {
 import { demoApi } from './demo.js';
 import { nameEn, nameRu, youtubeSearch } from './names-en.js';
 
-const APP_VERSION = 'v34'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v35'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -1014,6 +1014,10 @@ function viewClient(c) {
   return [topBar(h('button', { class: 'btn btn--ghost btn--small', onclick: () => go('#/lib'), text: 'Упражнения' }), refBook()), head, tabs, body];
 }
 
+// Ссылки клиентам всегда на основной адрес: тестовые адреса Vercel (trainee-xxxx-….vercel.app)
+// закрыты входом в Vercel, и клиент вместо программы увидит просьбу зарегистрироваться.
+const SHARE_ORIGIN = location.hostname.endsWith('.vercel.app') ? 'https://trainee-psi-three.vercel.app' : location.origin;
+
 async function shareSheet(c, btn) {
   let cur = c;
   // Пустую программу не отправляем: клиент открыл бы пустую страницу.
@@ -1030,7 +1034,7 @@ async function shareSheet(c, btn) {
     cur = c;
     render(); // шаг «Отправка» отмечается сразу
   }
-  const url = `${location.origin}/c/${cur.share_token}`;
+  const url = `${SHARE_ORIGIN}/c/${cur.share_token}`;
   sheet('Ссылка для клиента', h('div', { class: 'meso-box' },
     h('p', { class: 'muted', style: 'margin:0', text: 'По ссылке клиент видит программу на неделю и тренировку на сегодня. Анкеты, FMS и твоих заметок там нет. Правки в программе он увидит по этой же ссылке.' }),
     rowsOf(c).length ? null : h('p', { class: 'flow-warn', text: 'Программа пока пустая: клиент откроет ссылку и ничего не увидит. Сначала добавь упражнения во вкладке «Программа».' }),
