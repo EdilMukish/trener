@@ -8,7 +8,7 @@ import {
 import { demoApi } from './demo.js';
 import { nameEn, nameRu, youtubeSearch } from './names-en.js';
 
-const APP_VERSION = 'v20'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v21'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -60,9 +60,11 @@ function h(tag, props, ...kids) {
 // Значки: тонкие линии одной толщины.
 const ICONS = {
   spark: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3ZM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z',
+  door: 'M6 21V4.5A1.5 1.5 0 0 1 7.5 3h9A1.5 1.5 0 0 1 18 4.5V21M3.5 21h17M14.5 12v.5',
   down: 'M12 5v14M6 13l6 6 6-6', up: 'M12 19V5M6 11l6-6 6 6', x: 'M6 6l12 12M18 6L6 18',
   fill: 'M4 12h14M13 6l6 6-6 6', back: 'M15 6l-6 6 6 6', alert: 'M12 8v5M12 16.5v.5M10.3 3.9 2.6 17.4A2 2 0 0 0 4.3 20.4h15.4a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z',
   copy: 'M9 9h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1ZM5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1',
+  book: 'M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20M8 7h8',
   clock: 'M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z', info: 'M12 11v5M12 8v.5M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
 };
 function icon(name, label) {
@@ -251,9 +253,9 @@ function render() {
   const app = $('#app');
   const [, view, id] = (location.hash || '#/').split('/');
   const c = view === 'c' ? byId(S.data.clients, id) : null;
-  const parts = c ? viewClient(c) : view === 'lib' ? viewLibrary() : viewHome();
+  const parts = c ? viewClient(c) : view === 'lib' ? viewLibrary() : view === 'ref' ? viewRef(id) : viewHome();
   // Тот же экран и вкладка: остаёмся на месте. Другой экран или вкладка: наверх.
-  const key = `${c ? `c/${c.id}/${S.tab[c.id] || ''}` : view || 'home'}`;
+  const key = `${c ? `c/${c.id}/${S.tab[c.id] || ''}` : view === 'ref' ? `ref/${id || ''}/${REF.sections ? 1 : 0}` : view || 'home'}`;
   const keep = key === lastKey, first = lastKey === '', y = window.scrollY;
   lastKey = key;
   // Пустые части (null) пропускаем, иначе браузер печатает их словом «null».
@@ -294,7 +296,8 @@ function viewHome() {
   return [
     topBar(
       h('button', { class: 'btn btn--small', onclick: () => go('#/lib'), text: 'Упражнения' }),
-      h('button', { class: 'btn btn--ghost btn--small', onclick: () => logout(), text: 'Выйти' })),
+      refBook(),
+      h('button', { class: 'icon', title: 'Выйти', 'aria-label': 'Выйти', onclick: () => logout() }, icon('door'))),
     alerts.length ? h('div', {},
       h('div', { class: 'section' }, h('h2', { class: 'h2', text: 'Требуют внимания' }), chip(String(alerts.length))),
       h('div', { class: 'alerts' }, alerts.slice(0, 12).map(({ c, a }) =>
@@ -518,7 +521,7 @@ function viewClient(c) {
   const tabs = h('nav', { class: 'tabs', role: 'tablist' }, TABS.map(([id, name]) =>
     h('button', { class: `tab${tab === id ? ' is-active' : ''}`, role: 'tab', text: name, onclick: () => { S.tab[c.id] = id; render(); } })));
   const body = { log: tabLog, program: tabProgram, progress: tabProgress, weeks: tabWeeks, profile: tabProfile, ai: tabChat }[tab](c);
-  return [topBar(h('button', { class: 'btn btn--ghost btn--small', onclick: () => go('#/lib'), text: 'Упражнения' })), head, tabs, body];
+  return [topBar(h('button', { class: 'btn btn--ghost btn--small', onclick: () => go('#/lib'), text: 'Упражнения' }), refBook()), head, tabs, body];
 }
 
 async function shareSheet(c) {
@@ -1405,6 +1408,170 @@ function exerciseSheet(e) {
       wrap.remove(); render();
     } }),
   ]);
+}
+
+// ---------- Справочник ----------
+// Конспекты курса лежат в /reference/*.md: «# Раздел», «## Статья {#id}», затем строки
+// «Ключевые слова: …» и «Источник: …», дальше текст. Грузятся один раз при первом заходе.
+const REF_FILES = ['01-clients', '02-anatomy', '03-biomech', '04-energy', '05-training', '06-period', '07-fms', '08-nutrition', '09-firstaid', '10-abc'];
+const REF = { sections: null, articles: [], loading: null, error: '', q: '', sec: '' };
+const norm = (s) => String(s).toLowerCase().replace(/ё/g, 'е');
+
+function parseRef(md, file) {
+  const sec = { file, title: file, articles: [] };
+  let a = null;
+  for (const line of md.split('\n')) {
+    let m;
+    if ((m = line.match(/^# (.+)/))) sec.title = m[1].trim();
+    else if ((m = line.match(/^## (.+?)\s*\{#([\w-]+)\}\s*$/))) {
+      a = { id: m[2], title: m[1].trim(), sec, keys: '', src: '', lines: [] };
+      sec.articles.push(a);
+    } else if (a && !a.lines.length && (m = line.match(/^Ключевые слова:\s*(.*)/))) a.keys = m[1];
+    else if (a && !a.lines.length && (m = line.match(/^Источник:\s*(.*)/))) a.src = m[1];
+    else if (a) a.lines.push(line);
+  }
+  for (const x of sec.articles) {
+    x.body = x.lines.join('\n').trim();
+    x.plain = x.body.replace(/^\s*(?:[-*]|\d+\.)\s+/gm, '').replace(/[*|#>]/g, ' ').replace(/-{3,}/g, ' ').replace(/\s+/g, ' ').trim();
+    x.n = { title: norm(x.title), keys: norm(x.keys), body: norm(x.plain) };
+  }
+  return sec;
+}
+
+function loadRef() {
+  if (REF.sections || REF.loading) return;
+  REF.loading = Promise.all(REF_FILES.map((f) => fetch(`/reference/${f}.md`).then((r) => {
+    if (!r.ok) throw new Error(`${f}: ${r.status}`);
+    return r.text();
+  }).then((t) => parseRef(t, f))))
+    .then((secs) => { REF.sections = secs; REF.articles = secs.flatMap((s) => s.articles); })
+    .catch((e) => { REF.error = e.message; })
+    .finally(() => { REF.loading = null; if (location.hash.startsWith('#/ref')) render(); });
+}
+
+// **жирный** и *курсив* внутри строки — без innerHTML.
+function inline(text) {
+  return text.split(/(\*\*[^*]+\*\*|\*[^*\s][^*]*\*)/g).filter(Boolean).map((p) =>
+    p.startsWith('**') ? h('b', { text: p.slice(2, -2) }) : p.startsWith('*') && p.length > 2 ? h('i', { text: p.slice(1, -1) }) : p);
+}
+
+function mdBlocks(body) {
+  const out = [];
+  const lines = body.split('\n');
+  for (let i = 0; i < lines.length;) {
+    const line = lines[i];
+    if (!line.trim()) { i++; continue; }
+    if (line.startsWith('### ')) { out.push(h('h3', {}, inline(line.slice(4)))); i++; continue; }
+    if (line.startsWith('|')) {
+      const rows = [];
+      while (i < lines.length && lines[i].startsWith('|')) {
+        if (!/^\|[\s:|-]+\|?\s*$/.test(lines[i])) rows.push(lines[i].replace(/^\||\|\s*$/g, '').split('|').map((c) => c.trim()));
+        i++;
+      }
+      const [head, ...rest] = rows;
+      out.push(h('div', { class: 'ref-table' }, h('table', {},
+        h('thead', {}, h('tr', {}, head.map((c) => h('th', {}, inline(c))))),
+        h('tbody', {}, rest.map((r) => h('tr', {}, r.map((c) => h('td', {}, inline(c)))))))));
+      continue;
+    }
+    if (line.startsWith('> ')) { out.push(h('p', { class: 'ref-note' }, inline(line.slice(2)))); i++; continue; }
+    const li = /^(\s*)(?:[-*]|(\d+)\.)\s+(.*)/;
+    if (li.test(line)) {
+      const ordered = !!line.match(li)[2];
+      const list = h(ordered ? 'ol' : 'ul', {});
+      let last = null, sub = null;
+      while (i < lines.length && li.test(lines[i])) {
+        const [, ind, , text] = lines[i].match(li);
+        if (ind.length >= 2 && last) {
+          if (!sub) { sub = h('ul', {}); last.append(sub); }
+          sub.append(h('li', {}, inline(text)));
+        } else { last = h('li', {}, inline(text)); sub = null; list.append(last); }
+        i++;
+      }
+      out.push(list);
+      continue;
+    }
+    const para = [];
+    while (i < lines.length && lines[i].trim() && !/^(### |\||> |\s*(?:[-*]|\d+\.)\s)/.test(lines[i])) para.push(lines[i++]);
+    out.push(h('p', {}, inline(para.join(' '))));
+  }
+  return out;
+}
+
+// Грубая основа слова: «колени» и «колено» → «колен», чтобы поиск не зависел от окончаний.
+const stems = (q) => norm(q).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1).map((w) => (w.length > 5 ? w.slice(0, -2) : w.length > 3 ? w.slice(0, -1) : w));
+function searchRef(q) {
+  const words = stems(q);
+  if (!words.length) return [];
+  return REF.articles.map((a) => {
+    let score = 0;
+    for (const w of words) {
+      const t = a.n.title.includes(w) ? 10 : 0, k = a.n.keys.includes(w) ? 5 : 0, b = a.n.body.includes(w) ? 1 : 0;
+      if (!t && !k && !b) return null;
+      score += t + k + b;
+    }
+    return { a, score };
+  }).filter(Boolean).sort((x, y) => y.score - x.score).map((x) => x.a);
+}
+
+function snippet(a, q) {
+  const w = stems(q).find((x) => a.n.body.includes(x));
+  if (!w) return a.plain.slice(0, 140) + (a.plain.length > 140 ? '…' : '');
+  const at = a.n.body.indexOf(w);
+  let from = Math.max(0, at - 50);
+  if (from) { const sp = a.plain.indexOf(' ', from); from = sp > -1 && sp < at ? sp + 1 : from; }
+  return `${from ? '…' : ''}${a.plain.slice(from, at + 110).trim()}…`;
+}
+
+function refCard(a, q) {
+  return h('a', { class: 'card card--link ref-card', href: `#/ref/${a.id}` },
+    h('div', { class: 'ref-card__title', text: a.title }),
+    q ? h('div', { class: 'ref-card__sec', text: a.sec.title }) : null,
+    h('div', { class: 'ref-card__text', text: q ? snippet(a, q) : a.keys }));
+}
+
+function refList() {
+  const q = REF.q.trim();
+  if (q) {
+    const found = searchRef(q).filter((a) => !REF.sec || a.sec.file === REF.sec);
+    return found.length
+      ? h('div', { class: 'cards' }, found.slice(0, 40).map((a) => refCard(a, q)))
+      : h('div', { class: 'empty' }, `По запросу «${q}» ничего нет. Попробуй другое слово: «присед», «белок», «пульс».`);
+  }
+  return REF.sections.filter((s) => !REF.sec || s.file === REF.sec).map((s) => [
+    h('div', { class: 'section' }, h('h2', { class: 'h2', text: s.title }), chip(String(s.articles.length), 'muted')),
+    h('div', { class: 'cards' }, s.articles.map((a) => refCard(a, ''))),
+  ]);
+}
+
+const refBook = () => h('button', { class: 'icon', title: 'Справочник', 'aria-label': 'Справочник', onclick: () => go('#/ref') }, icon('book'));
+
+function viewRef(id) {
+  loadRef();
+  const top = topBar(h('button', { class: 'btn btn--ghost btn--small', onclick: () => go('#/'), text: 'Клиенты' }));
+  if (!REF.sections) return [top, h('div', { class: 'empty' }, REF.error ? `Справочник не загрузился: ${REF.error}` : 'Загружаю справочник…')];
+  if (id) {
+    const a = REF.articles.find((x) => x.id === id);
+    if (!a) return [top, h('div', { class: 'empty' }, 'Такой статьи нет. ', h('a', { href: '#/ref', text: 'К справочнику' }))];
+    const sibs = a.sec.articles.filter((x) => x !== a);
+    return [top,
+      h('a', { class: 'back', href: '#/ref' }, icon('back'), 'Справочник'),
+      h('article', { class: 'ref' },
+        h('div', { class: 'ref__sec', text: a.sec.title }),
+        h('h1', { class: 'h1', text: a.title }),
+        h('div', { class: 'ref__body' }, mdBlocks(a.body)),
+        a.src ? h('p', { class: 'ref__src', text: `Источник: ${a.src}` }) : null),
+      sibs.length ? [h('div', { class: 'section' }, h('h2', { class: 'h2', text: `Ещё в разделе «${a.sec.title}»` })),
+        h('div', { class: 'cards' }, sibs.map((x) => refCard(x, '')))] : null];
+  }
+  const onq = (e) => { REF.q = e.target.value; $('#reflist').replaceChildren(...[refList()].flat(Infinity).filter(Boolean)); };
+  return [top,
+    h('div', { class: 'section' }, h('h1', { class: 'h1', text: 'Справочник' }), h('span', { class: 'muted small', text: `${REF.articles.length} статей` })),
+    h('input', { class: 'input', type: 'search', placeholder: 'Поиск: «колени внутрь», «белок», «СЛР»', 'aria-label': 'Поиск по справочнику', value: REF.q, oninput: onq, style: 'margin-bottom:10px' }),
+    h('div', { class: 'seg ref-seg' }, [['', 'Все'], ...REF.sections.map((s) => [s.file, s.title])].map(([f, t]) =>
+      h('button', { class: REF.sec === f ? 'is-active' : '', text: t, onclick: () => { REF.sec = f; render(); } }))),
+    h('div', { id: 'reflist' }, refList()),
+  ];
 }
 
 // ---------- Старт ----------
