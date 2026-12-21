@@ -8,7 +8,7 @@ import {
 import { demoApi } from './demo.js';
 import { nameEn, nameRu, youtubeSearch } from './names-en.js';
 
-const APP_VERSION = 'v29'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v30'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -2090,7 +2090,7 @@ function viewRef(id) {
     : [skStatus('Загружаю справочник…'), h('div', { class: 'sk-in', 'aria-hidden': 'true' }, sk('160px', 26, 'margin:8px 0 16px'), sk('100%', 44, 'margin-bottom:16px;border-radius:10px')), skCards(6)]];
   if (id) {
     const a = REF.articles.find((x) => x.id === id);
-    if (!a) return [top, h('div', { class: 'empty' }, 'Такой статьи нет. ', h('a', { href: '#/ref', text: 'Открыть справочник' }))];
+    if (!a) return [top, emptyState('Такой статьи нет', 'Ссылка могла устареть. Все темы собраны в справочнике.', act('Открыть справочник', () => go('#/ref'), true))];
     const sibs = a.sec.articles.filter((x) => x !== a);
     return [top,
       h('a', { class: 'back', href: '#/ref' }, icon('back'), 'Справочник'),
