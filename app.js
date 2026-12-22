@@ -4,12 +4,12 @@ import {
   isoDate, fmtDay, toDate, addDays, weekInfo, mesoOf, wimOf, weekStart, mesoInfo, weekMeta,
   planFor, fmtPlan, fmtWeight, targetReps, weightHint, fmsResult, activeFlags, rowWarnings, parqStatus,
   placeOk, equipOf, equipList, MUSCLES, musclesOf, exMatch, exerciseTrends, attendance, clientStatus, shortName, rowsFor, workoutsWithRows, daysBetween,
-  PICK_NAME, isPlaceholder, isUnload, nextWorkout,
+  PICK_NAME, isPlaceholder, isUnload, nextWorkout, trainingDays, weekday, dayName,
 } from './logic.js';
 import { demoApi } from './demo.js';
 import { nameEn, nameRu, youtubeSearch } from './names-en.js';
 
-const APP_VERSION = 'v40'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v41'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -33,6 +33,7 @@ const S = {
   tab: {},          // вкладка по клиенту
   meso: {},         // открытый мезоцикл по клиенту
   logSel: {},       // выбор недели/тренировки в журнале
+  allAlerts: false, // на главной показаны все клиенты с сигналами
   libQ: '',
   libPattern: '', libPlace: '', libEquip: '', libMuscle: '',
 };
@@ -67,6 +68,7 @@ const ICONS = {
   copy: 'M9 9h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1ZM5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1',
   next: 'M9 6l6 6-6 6', prev: 'M15 6l-6 6 6 6', check: 'M5 12.5l4.5 4.5L19 7',
   cal: 'M8 3v3M16 3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z',
+  more: 'M5 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2ZM12 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2ZM19 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z',
   book: 'M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20M8 7h8',
   clock: 'M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z', info: 'M12 11v5M12 8v.5M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
 };
@@ -734,6 +736,67 @@ function pager(total, page, per, onPage) {
 }
 
 // ---------- Главная ----------
+// «Кто сегодня»: по дням из схемы плюс те, кому уже записали тренировку этим днём.
+function todayList(clients, t) {
+  const iso = isoDate(t);
+  return clients.flatMap((c) => {
+    const rows = programOf(c);
+    const logs = logsOf(c);
+    const done = logs.find((l) => l.date === iso);
+    const wi = weekInfo(c.start_date, t);
+    const planned = wi.started && !wi.finished && trainingDays(c, schemeOf(c), wi.week).some((d) => isoDate(d) === iso);
+    if (!done && !planned) return [];
+    const week = done?.week || wi.week;
+    const workout = nextWorkout(rows, logs, mesoOf(week), iso) || done?.workout;
+    return workout ? [{ c, week, workout, done: !!done, place: placeOf(c, mesoOf(week), workout) }] : [];
+  }).sort((a, b) => a.done - b.done || a.c.name.localeCompare(b.c.name, 'ru'));
+}
+
+// Из «Сегодня» тренер идёт сразу в запись. Уже записанное и самостоятельных открываем в журнале.
+function openToday({ c, week, done }) {
+  delete S.meso[c.id];
+  if (done || selfLogs(c)) S.tab[c.id] = 'history';
+  else { S.tab[c.id] = 'log'; S.logSel[c.id] = { week, workout: null, date: isoDate(today()) }; }
+  go(`#/c/${c.id}`);
+}
+
+function todayBlock(clients, t) {
+  const list = todayList(clients, t);
+  // Пока ни у кого нет программы с датой старта, спрашивать «кто сегодня» не о чем.
+  if (!list.length && !clients.some((c) => c.start_date && programOf(c).length)) return null;
+  return h('div', {},
+    h('div', { class: 'section' }, h('h2', { class: 'h2', text: 'Сегодня' }), h('span', { class: 'muted', text: `${dayName(weekday(t))} ${fmtDay(t)}` })),
+    list.length ? h('div', { class: 'alerts today' }, list.map((x) => h('button', { class: 'alert alert--today', onclick: () => openToday(x) },
+      h('span', {}, h('b', { text: x.c.name }), h('span', { class: 'muted', text: `${x.workout}, ${x.place}` })),
+      x.done ? chip('Записана', 'good') : h('span', { class: 'muted small', text: selfLogs(x.c) ? 'самостоятельно' : 'записать' }),
+      icon('next'))))
+      : h('p', { class: 'muted', style: 'margin:0', text: 'По расписанию сегодня никого.' }));
+}
+
+// Один клиент — одна карточка, все его сигналы внутри.
+function alertsBlock(alerts) {
+  const groups = new Map();
+  for (const { c, a } of alerts) {
+    if (!groups.has(c.id)) groups.set(c.id, { c, list: [] });
+    groups.get(c.id).list.push(a);
+  }
+  if (!groups.size) return null;
+  const all = [...groups.values()];
+  const limit = matchMedia('(max-width: 767.98px)').matches ? 3 : 9;
+  const shown = S.allAlerts ? all : all.slice(0, limit);
+  return h('div', {},
+    h('div', { class: 'section' }, h('h2', { class: 'h2', text: 'Требуют внимания' }), chip(String(all.length))),
+    h('div', { class: 'alerts' }, shown.map(({ c, list }) => {
+      const a = list[0];
+      // Справочное («не отправлена») не добавляет строк туда, где есть что-то срочнее: оно видно в таблице ниже.
+      const urgent = list.filter((x) => x.tone !== 'info' || x.kind === 'note');
+      const lines = urgent.length ? urgent : list;
+      return h('button', { class: `alert alert--${a.tone}`, onclick: () => openClient(c, a) }, icon(a.tone === 'info' ? 'info' : a.tone === 'warn' ? 'clock' : 'alert'),
+        h('span', {}, h('b', { text: c.name }), lines.map((x) => h('span', { class: 'muted alert__line', text: x.text }))));
+    })),
+    all.length > limit ? h('button', { type: 'button', class: 'btn btn--ghost btn--small', 'data-more': true, 'aria-expanded': String(!!S.allAlerts), text: S.allAlerts ? 'Свернуть' : `Показать всех: ${all.length}`, onclick: () => { S.allAlerts = !S.allAlerts; render(); document.querySelector('[data-more]')?.focus({ preventScroll: true }); } }) : null);
+}
+
 function viewHome() {
   const t = today();
   const clients = S.data.clients.filter((c) => !!c.archived === S.showArchived);
@@ -775,10 +838,8 @@ function viewHome() {
       h('button', { class: 'btn btn--small', onclick: () => go('#/lib'), text: 'Упражнения' }),
       refBook(),
       iconBtn('Выйти из кабинета', 'door', () => logout())),
-    alerts.length ? h('div', {},
-      h('div', { class: 'section' }, h('h2', { class: 'h2', text: 'Требуют внимания' }), chip(String(alerts.length))),
-      h('div', { class: 'alerts' }, alerts.slice(0, 12).map(({ c, a }) =>
-        h('button', { class: `alert alert--${a.tone}`, onclick: () => openClient(c, a) }, icon(a.tone === 'info' ? 'info' : a.tone === 'warn' ? 'clock' : 'alert'), h('span', {}, h('b', { text: c.name }), h('span', { class: 'muted', text: a.text })))))) : null,
+    S.showArchived ? null : todayBlock(clients, t),
+    alertsBlock(alerts),
     h('div', { class: 'section' },
       h('h2', { class: 'h2', text: S.showArchived ? 'Архив' : 'Клиенты' }),
       h('div', { class: 'row' },
@@ -1079,7 +1140,13 @@ function viewClient(c) {
   if (tab === 'progress') tab = 'history'; // «Прогресс» теперь внутри «Журнала»
   const sub = SUBVIEWS[tab];
   const open = (id) => { S.tab[c.id] = id; render(); };
-  const head = h('div', {},
+  // В зале тренеру нужно первое поле, а не карточка клиента: от шапки остаётся имя и предупреждение о допуске.
+  const logging = tab === 'log';
+  const parq = st.alerts.find((a) => a.kind === 'parq');
+  const head = logging ? h('div', {},
+    h('button', { class: 'back', onclick: () => open(sub.parent) }, icon('back'), TABS.find(([id]) => id === sub.parent)[1]),
+    h('h1', { class: 'h2', style: 'margin:4px 0 8px', text: c.name }),
+    parq ? h('p', { class: 'flow-warn', style: 'margin:0 0 8px', text: parq.text }) : null) : h('div', {},
     h('button', { class: 'back', onclick: () => go('#/') }, icon('back'), 'Клиенты'),
     h('div', { class: 'row', style: 'margin-top:8px;align-items:flex-start' },
       h('div', { style: 'flex:1;min-width:220px' },
@@ -1106,7 +1173,8 @@ function viewClient(c) {
     h('button', { class: 'back', onclick: () => open(back) }, icon('back'), TABS.find(([id]) => id === back)[1]),
     h('h2', { class: 'h2', text: sub.title })) : null;
   const body = { log: tabLog, program: tabProgram, history: tabHistory, profile: tabProfile, ai: tabChat }[tab](c);
-  return [topBar(h('button', { class: 'btn btn--ghost btn--small', onclick: () => go('#/lib'), text: 'Упражнения' }), refBook()), head, tabs, subHead, body];
+  const top = topBar(h('button', { class: 'btn btn--ghost btn--small', onclick: () => go('#/lib'), text: 'Упражнения' }), refBook());
+  return logging ? [top, head, body] : [top, head, tabs, subHead, body];
 }
 
 // ---------- Вкладка «Журнал»: запись, история и прогресс ----------
@@ -1244,6 +1312,10 @@ function tabLog(c) {
   const drafts = new Map();
   const numEls = [];
   const repsEls = new Map();
+  const fillers = []; // «Как в плане» для каждого упражнения дня
+  const allBtn = h('button', { type: 'button', class: 'btn btn--small', text: 'Всё по плану', 'aria-label': 'Всё по плану: вписать вес и повторы во все упражнения', onclick: () => fillers.forEach((f) => f.fill()) });
+  // Кнопка не пропадает из раскладки, а прячется, когда вписывать больше нечего.
+  const offerAll = () => { allBtn.style.visibility = fillers.some((f) => f.empty().length) ? '' : 'hidden'; };
   const dKey = `trener.draft.${c.id}.${sel.date}`;
   const stored = draftGet(dKey);
   const keep = () => draftPut(dKey, Object.fromEntries([...draftAll.entries()].map(([id, d]) => [id, { weight: d.weight, reps: d.reps, rir: d.rir, pain: d.pain, comment: d.comment }])));
@@ -1288,24 +1360,40 @@ function tabLog(c) {
     };
     const num = (key, label, props = {}) => {
       const isWhole = key === 'rir' || key === 'pain';
-      const el = guard(h('input', { class: 'input num', inputmode: isWhole ? 'numeric' : 'decimal', value: d[key], placeholder: props.ph ?? '', oninput: (e) => { d[key] = e.target.value.replace(',', '.'); update(); keep(); } }), isWhole ? wholeErr : numErr);
+      const el = guard(h('input', { class: 'input num', 'data-num': key, inputmode: isWhole ? 'numeric' : 'decimal', value: d[key], placeholder: props.ph ?? '', oninput: (e) => { d[key] = e.target.value.replace(',', '.'); update(); keep(); } }), isWhole ? wholeErr : numErr);
       numEls.push(el);
       if (key === 'reps') repsEls.set(r.id, el);
       return h('label', {}, h('span', { class: 'prow__lbl', text: label }), el);
     };
     update();
     const warns = rowWarnings(exOf(r), activeFlags(c), placeOf(c, meso, sel.workout));
-    return h('div', { class: 'lrow' },
+    // Вес и повторы из плана — только в пустые поля. Запас и боль не выдумываем: это ощущения клиента.
+    const planned = { weight: p.weight, reps: targetReps(p.reps) };
+    const empty = () => Object.keys(planned).filter((k) => planned[k] !== null && planned[k] !== undefined && d[k] === '');
+    const fillBtn = h('button', { type: 'button', class: 'btn btn--small lrow__fill', text: 'Как в плане', 'aria-label': `Как в плане: ${r.name}` });
+    const offer = () => { fillBtn.style.visibility = empty().length ? '' : 'hidden'; };
+    const fill = () => {
+      for (const k of empty()) { const el = card.querySelector(`[data-num="${k}"]`); el.value = String(planned[k]); el.dispatchEvent(new Event('input', { bubbles: true })); }
+    };
+    // С клавиатуры ведём дальше к запасу; касанием фокус не переносим, чтобы не выскакивала клавиатура.
+    fillBtn.addEventListener('click', (e) => { fill(); if (e.detail === 0) card.querySelector('[data-num="rir"]').focus({ preventScroll: true }); });
+    fillers.push({ fill, empty });
+    const card = h('div', { class: 'lrow', oninput: () => { offer(); offerAll(); } },
       h('div', {},
         h('div', { class: 'lrow__name' }, `${r.block ? `${r.block} · ` : ''}${r.name}`, warns.length ? h('span', { class: 'warn', text: `  ${warns.join(' ')}` }) : null),
-        h('div', { class: 'lrow__plan num', text: [`План: ${fmtPlan(p)}`, p.tempo && `темп ${p.tempo}`, p.rest && `отдых ${p.rest}`, p.unload && 'разгрузка'].filter(Boolean).join(' · ') }),
+        h('div', { class: 'lrow__planrow' },
+          h('div', { class: 'lrow__plan num', text: [`План: ${fmtPlan(p)}`, p.tempo && `темп ${p.tempo}`, p.rest && `отдых ${p.rest}`, p.unload && 'разгрузка'].filter(Boolean).join(' · ') }),
+          fillBtn),
         prev ? h('div', { class: 'lrow__prev num', text: `Прошлый раз ${fmtDay(prev.date)}${prev.by_client ? ' (отметил клиент)' : ''}: ${fmtWeight(prev.weight)} × ${prev.reps ?? '—'}, запас ${prev.rir ?? '—'}${Number(prev.pain) ? `, боль ${prev.pain}` : ''}${prev.comment ? ` · «${prev.comment}»` : ''}` }) : null,
         r.note ? h('div', { class: 'lrow__prev', text: r.note }) : null),
       h('div', { class: 'lrow__inputs' },
         num('weight', 'Вес, кг', { ph: p.weight ?? '' }), num('reps', 'Повторы', { ph: targetReps(p.reps) ?? '' }), num('rir', 'Запас'), num('pain', 'Боль 0–10')),
       h('label', {}, h('span', { class: 'prow__lbl', text: 'Комментарий' }), h('input', { class: 'input', value: d.comment, placeholder: 'Например: последний подход тяжело', oninput: (e) => { d.comment = e.target.value; keep(); } })),
       hintEl, actEl);
+    offer();
+    return card;
   });
+  offerAll();
 
   const saveAll = async (btn) => {
     const todo = list.filter((r) => { const d = drafts.get(r.id); return d.reps !== '' || d.weight !== '' || d.pain !== '' || d.comment; });
@@ -1343,12 +1431,13 @@ function tabLog(c) {
       info.rir ? chip(`Запас ${info.rir}`) : null,
       info.reps_rest ? chip(info.reps_rest) : null,
       meta.type === 'Разгрузка' ? chip('Разгрузочная неделя', 'info') : null),
-    info.goal ? h('p', { class: 'muted small', style: 'margin:0 0 12px', text: info.goal }) : null,
     stored && list.some((r) => stored.rows[r.id]) ? h('div', { class: 'draft-note' },
       h('span', { text: `Восстановлен несохранённый ввод, ${draftAgo(stored.at)}` }),
       h('button', { class: 'btn btn--ghost btn--small', text: 'Сбросить ввод', onclick: () => { draftDrop(dKey); render(); } })) : null,
     list.length ? cards : emptyState(`В ${sel.workout || 'тренировке'} нет упражнений на МЦ${meso}`, 'Выбери другую тренировку выше или добавь упражнения в программе.', act('Открыть программу', () => { S.tab[c.id] = 'program'; S.meso[c.id] = meso; render(); }, true)),
-    list.length ? h('div', { class: 'sticky-save' }, h('button', { class: 'btn btn--primary', text: 'Сохранить тренировку', onclick: (e) => saveAll(e.currentTarget) })) : null);
+    list.length ? h('div', { class: 'sticky-save sticky-save--log' },
+      allBtn,
+      h('button', { class: 'btn btn--primary', text: 'Сохранить тренировку', onclick: (e) => saveAll(e.currentTarget) })) : null);
 }
 
 
@@ -1587,6 +1676,20 @@ const REPS = ['5', '6', '8', '10', '12', '15', '20', '5–8', '6–8', '8–10',
 const TEMPOS = ['2-0-1-0', '2-0-2-0', '3-0-1-0', '3-1-1-0', '2-1-2-0', '4-0-1-0'];
 const RESTS = ['30', '45', '60', '75', '90', '120', '150', '180'].map((v) => [v, `${v} с`]);
 
+// Действия со строкой программы: в самой строке место нужно названию упражнения.
+function rowMenu(c, r, flags, place, siblings) {
+  const ex = exOf(r);
+  let wrap;
+  const item = (text, run, extra = '') => h('button', { type: 'button', class: `btn ${extra}`, text, onclick: async () => { wrap.remove(); await run(); } });
+  const swap = async (name) => { await swapExercise(r, name); render(); };
+  wrap = sheet(r.name, h('div', { class: 'menu' },
+    item('Подобрать замену с ИИ', () => aiSwapSheet(c, r, place, flags, siblings)),
+    ex?.regression ? item(`Заменить на проще: ${ex.regression}`, () => swap(ex.regression)) : null,
+    ex?.progression ? item(`Заменить на сложнее: ${ex.progression}`, () => swap(ex.progression)) : null,
+    item('Удалить из программы', () => removeWithUndo('plan_rows', r, `«${r.name}» удалено из программы`), 'btn--danger')),
+  (w) => [h('button', { type: 'button', class: 'btn btn--ghost', text: 'Закрыть', onclick: () => w.remove() })]);
+}
+
 function programRow(c, r, flags, place, siblings = []) {
   const ex = exOf(r);
   const warns = rowWarnings(ex, flags, place);
@@ -1613,15 +1716,11 @@ function programRow(c, r, flags, place, siblings = []) {
       h('div', { class: 'prow__top' },
         pick(BLOCKS, r.block, (v) => upd({ block: v ? v.toUpperCase() : null }), { empty: '—', label: 'Блок', cls: 'prow__block' }),
         h('button', { type: 'button', class: `input ex-pick${unpicked ? ' is-empty' : ''}`, 'aria-label': `Упражнение: ${r.name}. Нажми, чтобы выбрать`, onclick: () => exercisePicker(c, r, place) }, h('span', { text: unpicked ? 'Выбери упражнение' : r.name })),
-        h('div', { class: 'prow__acts' },
-          iconBtn('Подобрать замену с ИИ', 'spark', () => aiSwapSheet(c, r, place, flags, siblings)),
-          ex?.regression ? iconBtn(`Заменить на проще: ${ex.regression}`, 'down', async () => { await swapExercise(r, ex.regression); render(); }) : null,
-          ex?.progression ? iconBtn(`Заменить на сложнее: ${ex.progression}`, 'up', async () => { await swapExercise(r, ex.progression); render(); }) : null,
-          iconBtn('Удалить упражнение из программы', 'x', () => removeWithUndo('plan_rows', r, `«${r.name}» удалено из программы`)))),
-      h('div', { class: 'prow__pat' },
-        pick(allPatterns(), pattern, async (v) => { await setRowPattern(c, r, v || null); render(); }, { empty: 'Паттерн не выбран', label: 'Паттерн движения', cls: 'prow__patsel', custom: false }),
-        !ex && !unpicked ? h('span', { class: 'small muted', text: 'Нет в библиотеке' }) : null,
-        warns.length ? h('span', { class: 'small warn', text: warns.join(' ') }) : null)),
+        iconBtn(`Действия: ${r.name}`, 'more', () => rowMenu(c, r, flags, place, siblings), { class: 'icon prow__more', 'data-tip': 'Замена и удаление' }),
+        h('div', { class: 'prow__pat' },
+          pick(allPatterns(), pattern, async (v) => { await setRowPattern(c, r, v || null); render(); }, { empty: 'Паттерн не выбран', label: 'Паттерн движения', cls: 'prow__patsel', custom: false }),
+          !ex && !unpicked ? h('span', { class: 'small muted', text: 'Нет в библиотеке' }) : null,
+          warns.length ? h('span', { class: 'small warn', text: warns.join(' ') }) : null))),
     h('div', { class: 'prow__nums' },
       small('Подх.', pick(SETS, r.sets, (v) => upd({ sets: v === '' ? null : Number(v) || null }), { label: 'Подходы' })),
       small('Повторы', pick(REPS, r.reps, (v) => upd({ reps: v }), { label: 'Повторы' })),

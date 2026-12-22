@@ -1,7 +1,7 @@
 // Страница клиента: неделя и тренировка на сегодня. Только чтение.
 import {
   WEEKS, isoDate, fmtDay, toDate, weekInfo, mesoOf, wimOf, mesoInfo, weekMeta, planFor, fmtWeight,
-  weekPlan, trainingDays, nextWorkout, rowsFor, workoutsWithRows, dayName, weekday, weekStart, placeOf, targetReps, weightHint, isPlaceholder,
+  weekPlan, trainingDays, nextWorkout, addDays, rowsFor, workoutsWithRows, dayName, weekday, weekStart, placeOf, targetReps, weightHint, isPlaceholder,
 } from './logic.js';
 import { demoShare } from './demo.js';
 import { nameEn, nameRu, youtubeSearch } from './names-en.js';
@@ -10,7 +10,8 @@ document.addEventListener('touchstart', () => {}, { passive: true });
 
 const root = document.getElementById('cl');
 const token = (location.pathname.match(/^\/c\/([A-Za-z0-9_-]+)/) || [])[1] || new URLSearchParams(location.search).get('k') || '';
-const S = { tab: 'today', pick: null, weekView: null, data: null, drafts: {}, planWeight: {}, saving: false };
+// date — за какой день клиент отмечает тренировку; null значит сегодня.
+const S = { tab: 'today', pick: null, date: null, weekView: null, data: null, drafts: {}, planWeight: {}, saving: false };
 
 function h(tag, props, ...kids) {
   const el = document.createElement(tag);
@@ -92,7 +93,28 @@ function draftAgo(at) {
   const m = Math.round((Date.now() - at) / 6e4);
   return m < 1 ? 'только что' : m < 60 ? `${m} мин назад` : m < 1440 ? `${Math.round(m / 60)} ч назад` : 'вчера или раньше';
 }
-const cKey = () => `trainee.cdraft.${token}.${isoDate(new Date())}`;
+// Назад можно выбрать неделю: сервер принимает столько же. Забытая открытой вкладка возвращается к сегодня.
+const logDay = () => (S.date && S.date >= isoDate(addDays(new Date(), -6)) ? S.date : isoDate(new Date()));
+// У каждого дня свой черновик: при смене даты поля заполняются заново.
+function setDay(value) {
+  S.date = value;
+  S.pick = null;
+  S.drafts = {};
+  S.restored = null;
+}
+function dateField(c, now) {
+  const days = Array.from({ length: 7 }, (_, i) => addDays(now, -i)).filter((d) => { const w = weekInfo(c.start_date, d); return w.started && !w.finished; });
+  if (days.length < 2) return null;
+  const today = isoDate(now);
+  return h('label', { class: 'field', style: 'margin-bottom:12px' }, h('span', { text: 'Когда тренировались' }),
+    h('select', { class: 'select', onchange: (e) => { setDay(e.target.value === today ? null : e.target.value); render(); } },
+      days.map((d) => {
+        const iso = isoDate(d);
+        const name = `${dayName(weekday(d))} ${fmtDay(d)}`;
+        return h('option', { value: iso, selected: iso === logDay() }, iso === today ? `Сегодня, ${name}` : name);
+      })));
+}
+const cKey = () => `trainee.cdraft.${token}.${logDay()}`;
 const cKeep = () => draftPut(cKey(), S.drafts);
 
 // ---------- Клавиатура ----------
@@ -162,9 +184,9 @@ function weekLane(c, scheme, wi) {
 
 // Поля для своей записи результатов (дома и удалённо).
 function logFields(r, p, logWeek, c, scheme) {
-  const today = isoDate(new Date());
-  const saved = (S.data.logs || []).find((l) => l.plan_row_id === r.id && l.date === today);
-  const prev = (S.data.logs || []).filter((l) => l.name === r.name && l.date < today)[0];
+  const day = logDay();
+  const saved = (S.data.logs || []).find((l) => l.plan_row_id === r.id && l.date === day);
+  const prev = (S.data.logs || []).filter((l) => l.name === r.name && l.date < day).sort((a, b) => b.date.localeCompare(a.date))[0];
   if (!S.restored) { S.restored = draftGet(cKey()); Object.assign(S.drafts, S.restored?.rows || {}); S.restored ||= { rows: {} }; }
   const d = S.drafts[r.id] ||= { weight: saved?.weight ?? '', reps: saved?.reps ?? '', rir: saved?.rir ?? '', pain: saved?.pain ?? '', comment: saved?.comment ?? '' };
   S.planWeight[r.id] = p.weight; // тот вес, что клиент видит серым
@@ -232,10 +254,12 @@ async function saveLogs(list, logWeek, btn) {
     return d;
   }).filter(filled);
   if (!rows.length) return flash(btn, 'Впишите повторы хотя бы в одном упражнении');
+  const day = logDay();
   if (token === 'demo') {
     for (const d of rows) {
       const row = list.find((r) => r.id === d.plan_row_id);
-      S.data.logs.unshift({ ...d, name: row.name, workout: row.workout, date: isoDate(new Date()), week: logWeek });
+      S.data.logs = S.data.logs.filter((x) => !(x.plan_row_id === d.plan_row_id && x.date === day));
+      S.data.logs.unshift({ ...d, name: row.name, workout: row.workout, date: day, week: logWeek });
       delete S.drafts[d.plan_row_id];
     }
     cKeep();
@@ -249,7 +273,7 @@ async function saveLogs(list, logWeek, btn) {
   try {
     let r;
     try {
-      r = await fetch('/api/share', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ k: token, date: isoDate(new Date()), week: logWeek, rows }) });
+      r = await fetch('/api/share', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ k: token, date: day, week: logWeek, rows }) });
     } catch { throw new Error('Нет связи, результаты пока не отправлены. Они сохранены на телефоне: нажмите ещё раз, когда появится интернет.'); }
     const data = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(r.status >= 500 || !data.error ? 'Результаты не отправились. Они сохранены на телефоне: попробуйте ещё раз через минуту.' : data.error);
@@ -310,20 +334,27 @@ const preparing = () => h('div', { class: 'empty', text: 'Тренер гото�
 
 function viewToday(c, scheme, rows, warmups, now) {
   const tp = todayPlan(c, scheme, rows, now);
-  let week = tp.week || tp.wi.week;
+  // За прошлый день показываем план той недели и ту тренировку, что стояла тогда в очереди.
+  const day = c.self_log ? logDay() : isoDate(now);
+  const past = day !== isoDate(now);
+  const week = past ? weekInfo(c.start_date, day).week : (tp.week || tp.wi.week);
+  const logWeek = past ? week : tp.wi.week;
   const meso = mesoOf(week);
   const wos = workoutsWithRows(rows, meso);
-  if (!wos.length) return preparing();
-  let workout = S.pick || tp.item?.workout || nextWorkout(rows, S.data.logs || [], meso);
+  // Нового блока ещё нет, а за прошлые дни прошлой недели отметить всё равно можно.
+  if (!wos.length) return h('div', {}, c.self_log ? dateField(c, now) : null, preparing());
+  const queued = past ? nextWorkout(rows, S.data.logs || [], meso, day) : tp.item?.workout;
+  let workout = S.pick || queued || nextWorkout(rows, S.data.logs || [], meso);
   if (!wos.includes(workout)) workout = wos[0];
   const meta = weekMeta(c, scheme, week);
   const info = mesoInfo(c, scheme, meso);
   const list = rowsFor(rows, meso, workout);
 
   let head;
-  if (S.pick && S.pick !== tp.item?.workout) head = `Тренировка ${workout}`;
-  else if (tp.item && tp.isToday) head = `Сегодня · ${workout}`;
-  else if (tp.item) head = `Сегодня отдых. Следующая: ${dayName(weekday(tp.item.date))} ${fmtDay(tp.item.date)} · ${workout}`;
+  if (past) head = `${dayName(weekday(day))} ${fmtDay(day)}, ${workout}`;
+  else if (S.pick && S.pick !== tp.item?.workout) head = `Тренировка ${workout}`;
+  else if (tp.item && tp.isToday) head = `Сегодня, ${workout}`;
+  else if (tp.item) head = `Сегодня отдых. Следующая: ${dayName(weekday(tp.item.date))} ${fmtDay(tp.item.date)}, ${workout}`;
   else head = `Тренировка ${workout}`;
 
   return h('div', {},
@@ -339,10 +370,11 @@ function viewToday(c, scheme, rows, warmups, now) {
     warmups.some((w) => w.kind === 'warmup') ? h('div', {}, h('h3', { class: 'h2', style: 'margin:16px 0 4px', text: 'Разминка' }), wuList(warmups.filter((w) => w.kind === 'warmup'))) : null,
     h('h3', { class: 'h2', style: 'margin:24px 0 8px', text: 'Основная часть' }),
     c.self_log ? h('p', { class: 'muted small', text: 'После каждого упражнения впишите вес, повторы и запас (сколько ещё повторов смогли бы сделать). Внизу нажмите «Сохранить тренировку».' }) : null,
-    list.map((r) => exerciseCard(r, week, c, scheme, c.self_log ? tp.wi.week : null)),
+    c.self_log ? dateField(c, now) : null,
+    list.map((r) => exerciseCard(r, week, c, scheme, c.self_log ? logWeek : null)),
     c.self_log && list.length ? h('div', { class: 'sticky-save', style: 'flex-direction:column;align-items:stretch;gap:8px' },
       h('div', { class: 'flash' }),
-      h('button', { class: 'btn btn--primary', text: 'Сохранить тренировку', onclick: (e) => saveLogs(list, tp.wi.week, e.currentTarget) })) : null,
+      h('button', { class: 'btn btn--primary', text: past ? `Сохранить за ${fmtDay(day)}` : 'Сохранить тренировку', onclick: (e) => saveLogs(list, logWeek, e.currentTarget) })) : null,
     warmups.some((w) => w.kind === 'cooldown') ? h('div', {}, h('h3', { class: 'h2', style: 'margin:24px 0 4px', text: 'Заминка' }), wuList(warmups.filter((w) => w.kind === 'cooldown'))) : null);
 }
 
@@ -380,7 +412,7 @@ function viewWeek(c, scheme, rows, now) {
           return h('div', { class: 'wu' }, h('span', {}, r.block ? h('b', { text: `${r.block} ` }) : null, r.name),
             h('span', { class: 'num muted', text: `${p.sets ? `${p.sets}×${p.reps}` : p.reps}${p.weight !== null ? ` · ${fmtWeight(p.weight)}` : ''}` }));
         })),
-        canOpen ? h('button', { class: 'btn btn--small', style: 'margin-top:8px', text: 'Открыть тренировку', onclick: () => { S.pick = d.workout; S.tab = 'today'; render(); window.scrollTo(0, 0); } }) : null);
+        canOpen ? h('button', { class: 'btn btn--small', style: 'margin-top:8px', text: 'Открыть тренировку', onclick: () => { if (S.date) setDay(null); S.pick = d.workout; S.tab = 'today'; render(); window.scrollTo(0, 0); } }) : null);
     }));
 }
 
