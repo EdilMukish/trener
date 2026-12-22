@@ -3,8 +3,9 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
+import { libraryRow, libraryPatch } from '../library.js';
 
-export const VERSION = 'v46'; // менять вместе с APP_VERSION в app.js
+export const VERSION = 'v47'; // менять вместе с APP_VERSION в app.js
 
 export function send(res, status, data) {
   res.statusCode = status;
@@ -29,7 +30,7 @@ export function need(name) {
 }
 
 export class HttpError extends Error {
-  constructor(status, message) { super(message); this.status = status; }
+  constructor(status, message, code = '') { super(message); this.status = status; this.code = code; }
 }
 
 // Вход тренера: пароль APP_PASSWORD из настроек Vercel.
@@ -69,9 +70,9 @@ export async function sb(path, init = {}) {
   const text = await r.text();
   if (!r.ok) {
     const u = new URL(url);
-    let msg = text;
-    try { const j = JSON.parse(text); msg = j.message || text; if (j.code === 'PGRST204') msg = 'В базе нет нового поля. Выполни файл schema.sql в Supabase → SQL Editor ещё раз.'; if (j.code === '42P01' || j.code === 'PGRST205') msg = 'В Supabase нет таблиц. Выполни schema.sql в SQL Editor.'; if (j.code === 'PGRST202') msg = 'В базе нет новой функции. Выполни файл schema.sql в Supabase → SQL Editor ещё раз.'; if (j.code === 'P0001') throw new HttpError(409, j.message); } catch (e) { if (e instanceof HttpError) throw e; /* иначе текст как есть */ }
-    throw new HttpError(502, `Supabase ${r.status} (${u.pathname}): ${msg}`);
+    let msg = text, code = '';
+    try { const j = JSON.parse(text); msg = j.message || text; code = j.code || ''; if (j.code === 'PGRST204') msg = 'В базе нет нового поля. Выполни файл schema.sql в Supabase → SQL Editor ещё раз.'; if (j.code === '42P01' || j.code === 'PGRST205') msg = 'В Supabase нет таблиц. Выполни schema.sql в SQL Editor.'; if (j.code === 'PGRST202') msg = 'В базе нет новой функции. Выполни файл schema.sql в Supabase → SQL Editor ещё раз.'; if (j.code === 'P0001') throw new HttpError(409, j.message); } catch (e) { if (e instanceof HttpError) throw e; /* иначе текст как есть */ }
+    throw new HttpError(502, `Supabase ${r.status} (${u.pathname}): ${msg}`, code);
   }
   return text ? JSON.parse(text) : null;
 }
@@ -93,17 +94,18 @@ function seedFile(name) {
 }
 
 export async function ensureSeed() {
-  const [ex, sc, wu] = await Promise.all([
+  const [ex, sc, wu, lib] = await Promise.all([
     sb('exercises?select=id&limit=1'),
     sb('schemes?select=id&limit=1'),
     sb('warmups?select=id&limit=1'),
+    libraryDone ? LIBRARY : libraryVersion(),
   ]);
   const jobs = [];
   if (!ex.length) {
-    const rows = seedFile('library.json').map(([name, pattern, equipment, home, outdoor, gym, regression, progression, flag], i) => ({
-      name, pattern, equipment, home: !!home, outdoor: !!outdoor, gym: !!gym,
-      regression: regression || null, progression: progression || null, flag: flag || null, ord: i,
-    }));
+    const rows = seedFile('library.json').map((r, i) => {
+      const { level, ...row } = libraryRow(r, i);
+      return lib === null ? row : { ...row, level };
+    });
     jobs.push(sb('exercises', { method: 'POST', body: JSON.stringify(rows), headers: { Prefer: 'return=minimal' } }));
   }
   if (!sc.length) {
@@ -119,7 +121,30 @@ export async function ensureSeed() {
   }
   await Promise.all(jobs);
   if (ex.length) await fixPatterns();
+  // Кабинет открывается, даже если библиотека не обновилась: попробуем при следующем входе.
+  if (lib >= LIBRARY) libraryDone = true;
+  else if (lib !== null) await updateLibrary().catch((e) => console.error('Библиотека не обновилась:', e.message));
   return jobs.length > 0;
+}
+
+// ---------- Обновление библиотеки в уже заполненной базе ----------
+// Один раз на номер LIBRARY, отметка хранится в settings.library. Что и как меняется — в library.js.
+const LIBRARY = 2;
+let libraryDone = false;
+// null — полей для уровней в базе ещё нет: schema.sql не выполняли после обновления.
+function libraryVersion() {
+  return sb('settings?select=library&id=eq.1').then((r) => r[0]?.library || 0, (e) => {
+    if (['PGRST205', '42P01', '42703', 'PGRST204'].includes(e.code)) return null;
+    throw e;
+  });
+}
+async function updateLibrary() {
+  const { add, change } = libraryPatch(await sb('exercises?select=*'), seedFile('library.json'), seedFile('library-fixes.json'));
+  const upsert = (key, how, rows) => sb(`exercises?on_conflict=${key}`, { method: 'POST', body: JSON.stringify(rows), headers: { Prefer: `return=minimal,resolution=${how}` } });
+  if (change.length) await upsert('id', 'merge-duplicates', change);
+  if (add.length) await upsert('name', 'ignore-duplicates', add);
+  await sb('settings?on_conflict=id', { method: 'POST', body: JSON.stringify({ id: 1, library: LIBRARY }), headers: { Prefer: 'return=minimal,resolution=merge-duplicates' } });
+  libraryDone = true;
 }
 
 // Исправления паттернов в уже заполненной библиотеке: [название, был, стал].

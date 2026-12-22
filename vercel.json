@@ -11,7 +11,7 @@
       { "key": "X-Content-Type-Options", "value": "nosniff" },
       { "key": "Referrer-Policy", "value": "no-referrer" }
     ] },
-    { "source": "/(|index.html|client.html|app.js|client.js|logic.js|prep.js|style.css|demo.js|names-en.js|manifest.webmanifest)", "headers": [
+    { "source": "/(|index.html|client.html|app.js|client.js|logic.js|prep.js|library.js|style.css|demo.js|names-en.js|manifest.webmanifest)", "headers": [
       { "key": "Cache-Control", "value": "no-cache" }
     ] }
   ]

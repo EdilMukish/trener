@@ -13,6 +13,7 @@ create table if not exists public.exercises (
   regression  text,
   progression text,
   flag        text,           -- Плечо | Поясница-экстензия | Поясница-флексия | Колено | Другое
+  level       int check (level between 1 and 3), -- с какого уровня давать: 1 новичок, 2 средний, 3 продвинутый
   video       text,
   notes       text,
   ord         int not null default 0
@@ -122,11 +123,14 @@ alter table public.clients add column if not exists format text not null default
 alter table public.clients add column if not exists equipment text;
 alter table public.logs add column if not exists by_client boolean not null default false;
 alter table public.clients add column if not exists med_clearance date;
+alter table public.exercises add column if not exists level int check (level between 1 and 3);
 -- Настройки тренера, одна строка: контакт для кнопки «Написать тренеру» у клиента.
 create table if not exists public.settings (
   id      int primary key default 1 check (id = 1),
-  contact text
+  contact text,
+  library int                    -- номер последнего обновления библиотеки, его ставит приложение
 );
+alter table public.settings add column if not exists library int;
 
 -- Тренировочные циклы: после 12 недель программа уходит в архив, начинается новая.
 alter table public.clients add column if not exists cycle int not null default 1;

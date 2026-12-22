@@ -3,6 +3,7 @@
 // Ничего не сохраняется: после перезагрузки всё как было.
 import { isoDate, weekSchedule, rowsFor, mesoOf, activeFlags } from './logic.js';
 import { allPrep } from './prep.js';
+import { libraryRow } from './library.js';
 
 let demoSeq = 0;
 const demoId = (p) => `${p}-${(++demoSeq).toString(36)}-demo`;
@@ -12,10 +13,7 @@ const demoMonday = (k) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.set
 async function demoSeeds() {
   const get = (f) => fetch(`/seed/${f}`).then((r) => r.json());
   const [lib, sch, wu] = await Promise.all([get('library.json'), get('schemes.json'), get('warmups.json')]);
-  const exercises = lib.map(([name, pattern, equipment, home, outdoor, gym, regression, progression, flag], i) => ({
-    id: `ex-${i}`, name, pattern, equipment, home: !!home, outdoor: !!outdoor, gym: !!gym,
-    regression: regression || null, progression: progression || null, flag: flag || null, ord: i, video: null,
-  }));
+  const exercises = lib.map((r, i) => ({ id: `ex-${i}`, ...libraryRow(r, i), video: null }));
   const schemes = sch.map(([name, fits, nutrition, unload_text, unload_weeks, meso], i) => ({
     id: `sc-${i}`, name, fits, nutrition, unload_text, unload_weeks, ord: i,
     meso: meso.map(([goal, per_week, days, steps, rir, reps_rest]) => ({ goal, per_week, days, steps, rir, reps_rest })),
@@ -95,7 +93,7 @@ export async function demoData() {
   const scheme = schemes[0];
   const base = { cycle: 1, sex: null, age: null, height: null, weight: null, level: 'Новичок', contact: null, notes: null, archived: false, parq: [], consent_date: null, med_clearance: null, fms: {}, manual_flags: [], meso: [], weeks: [], places: {}, unload_factor: 0.9, unload_minus_sets: 1, equipment: null, share_token: null };
   const clients = [
-    { ...base, id: demoId('c'), name: 'Айгерим Сапарова', age: 29, sex: 'Ж', goal: 'Сила и осанка', format: 'gym', scheme_id: scheme.id, start_date: isoDate(demoMonday(4)), share_token: 'demo' },
+    { ...base, id: demoId('c'), name: 'Айгерим Сапарова', age: 29, sex: 'Ж', level: 'Средний', goal: 'Сила и осанка', format: 'gym', scheme_id: scheme.id, start_date: isoDate(demoMonday(4)), share_token: 'demo' },
     { ...base, id: demoId('c'), name: 'Данияр Ахметов', age: 34, sex: 'М', goal: 'Минус 6 кг к лету', format: 'home', equipment: 'Гантели 2×12 кг, резинки', scheme_id: scheme.id, start_date: isoDate(demoMonday(3)), fms: { 4: { l: 1, r: 2, pain: true } } },
     { ...base, id: demoId('c'), name: 'Мария Ким', age: 41, sex: 'Ж', goal: 'Спина без боли', format: 'remote', equipment: 'Коврик, резинки', scheme_id: scheme.id, start_date: isoDate(demoMonday(2)) },
     { ...base, id: demoId('c'), name: 'Тимур Абенов', age: 25, sex: 'М', goal: 'Набор массы', format: 'gym', scheme_id: schemes[1]?.id || scheme.id, start_date: isoDate(plusDays(demoMonday(0), 7)) },

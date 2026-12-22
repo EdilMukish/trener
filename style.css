@@ -205,6 +205,13 @@ label > .field__err { display: block; margin-top: 4px; }
 .chip--info { background: var(--info-soft); color: var(--info); }
 .meta { font-size: 14px; font-weight: 500; color: var(--muted); white-space: nowrap; display: inline-flex; align-items: center; }
 .meta--strong { color: var(--ink); font-weight: 600; }
+/* Уровень упражнения: три столбика и слово */
+.lvl { display: inline-flex; align-items: baseline; gap: 8px; font-size: 14px; font-weight: 500; color: var(--muted); white-space: nowrap; }
+.lvl__bars { display: inline-flex; align-items: flex-end; gap: 2px; }
+.lvl__bars i { width: 4px; height: 4px; border-radius: 1px; background: var(--line-strong); }
+.lvl__bars i:nth-child(2) { height: 7px; }
+.lvl__bars i:nth-child(3) { height: 10px; }
+.lvl__bars i.is-on { background: var(--ink); }
 /* подписи разделяет воздух, без точек */
 .meta:has(+ .meta) { margin-right: 8px; }
 
@@ -300,7 +307,13 @@ label > .field__err { display: block; margin-top: 4px; }
 .daypick__d { min-height: 44px; border-radius: var(--radius-s); border: 1px solid var(--line-strong); background: var(--surface); font-weight: 600; font-size: 16px; color: var(--muted); }
 .daypick__d.is-on { background: var(--ink); border-color: var(--ink); color: var(--surface); }
 .daypick__d.is-scheme { background: var(--surface-2); border-color: var(--line-strong); color: var(--ink); }
+.menu__hint { margin: 0; padding: 8px 16px; font-size: 14px; color: var(--muted); }
+.menu__warn { display: block; font-size: 14px; }
+.btn--wrap { padding-block: 8px; text-align: left; }
 .picklist { display: grid; gap: 8px; }
+.picklist__h { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 0 0; font: inherit; }
+.picklist__h:first-child { margin-top: 0; }
+.picklist__h .lvl { font-weight: 600; color: var(--ink); }
 .pickitem { display: grid; gap: 4px; text-align: left; padding: 12px 16px; border-radius: var(--radius-s); background: var(--surface); border: 1px solid var(--line); }
 .pickitem.is-on { border-color: var(--blue); box-shadow: 0 0 0 2px var(--blue-soft); }
 .pickitem__name { font-weight: 600; }
@@ -572,7 +585,9 @@ a.back { text-decoration: none; }
 .dt .lane { margin-top: 8px; }
 .dt__empty .empty { margin: 0; border: 0; background: none; }
 .dt--clients .dt__head, .dt--clients .dt__row { grid-template-columns: minmax(200px, 2fr) 100px minmax(170px, 1.4fr) 120px minmax(110px, 1fr) 20px; }
-.dt--lib .dt__head, .dt--lib .dt__row { grid-template-columns: minmax(220px, 3fr) minmax(110px, 1fr) minmax(130px, 1fr) minmax(110px, 1fr) 44px; padding-block: 8px; }
+.dt--lib .dt__head, .dt--lib .dt__row { grid-template-columns: minmax(160px, 3fr) minmax(116px, 1.2fr) 116px minmax(76px, 1.2fr) minmax(144px, 1fr) 44px; padding-block: 8px; }
+@media (max-width: 1023.98px) { .dt--lib .dt__head, .dt--lib .dt__row { column-gap: 8px; } }
+.dt--lib .meta { white-space: normal; } /* на планшете «Горизонтальная тяга» переносится, а не наезжает на соседа */
 .dt--lib .dt__head { padding-block: 8px; }
 .pager { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 .pager > .muted { margin-right: auto; }

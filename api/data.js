@@ -8,7 +8,7 @@ const TABLES = {
   plan_rows: ['client_id', 'meso', 'workout', 'block', 'ord', 'exercise_id', 'name', 'sets', 'reps', 'tempo', 'rest', 'loads', 'note'],
   logs: ['client_id', 'plan_row_id', 'name', 'week', 'workout', 'date', 'weight', 'reps', 'rir', 'pain', 'comment'],
   measurements: ['client_id', 'date', 'weight', 'waist', 'hips', 'chest'],
-  exercises: ['name', 'pattern', 'equipment', 'home', 'outdoor', 'gym', 'regression', 'progression', 'flag', 'video', 'notes', 'ord'],
+  exercises: ['name', 'pattern', 'equipment', 'home', 'outdoor', 'gym', 'regression', 'progression', 'flag', 'level', 'video', 'notes', 'ord'],
   schemes: ['name', 'fits', 'nutrition', 'unload_text', 'unload_weeks', 'meso', 'ord'],
   warmups: ['kind', 'phase', 'name', 'dose', 'note', 'ord'],
 };

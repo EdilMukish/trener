@@ -1,5 +1,7 @@
 // Английские названия упражнений из библиотеки: для поиска видео на YouTube.
 // У остальных английское название уже стоит в скобках в самом названии.
+import { musclesOf } from './logic.js';
+
 export const NAMES_EN = {
 "Приседания со штангой на спине (высокий гриф)": "High-Bar Back Squat",
 "Приседания со штангой (низкий гриф)": "Low-Bar Back Squat",
@@ -128,7 +130,7 @@ export const NAMES_EN = {
 "Сгибание рук на нижнем блоке": "Cable Biceps Curl",
 "Разгибание рук с резиной": "Band Triceps Extension",
 "Разгибание рук в петлях TRX / на перекладине": "TRX Triceps Extension",
-"Разведения рук с резиной в стороны": "Band Pull-Apart",
+"Разведения рук с резиной в стороны": "Band Lateral Raise",
 "Шраги с гантелями": "Dumbbell Shrug",
 "Подъем на носки на одной ноге": "Single-Leg Calf Raise",
 "Планка классическая (на предплечьях)": "Forearm Plank",
@@ -153,7 +155,128 @@ export const NAMES_EN = {
 "Растяжка сгибателей бедра в выпаде": "Kneeling Hip Flexor Stretch",
 "Мобильность голеностопа у стены": "Knee to Wall Ankle Mobility",
 "Глубокий присед с удержанием": "Deep Squat Hold",
-"Прокатка на ролле (МФР)": "Foam Rolling"
+"Прокатка на ролле (МФР)": "Foam Rolling",
+"Тяга Ли Хейни (штанга за спиной)": "Behind-the-Back Barbell Shrug",
+"Приседания с опорой на петли TRX": "TRX Assisted Squat",
+"Приседания на стул / скамью": "Bodyweight Box Squat",
+"Приседания у стены с фитболом": "Stability Ball Wall Squat",
+"Приседания с резиной под стопами": "Resistance Band Squat",
+"Приседания «сумо» (плие)": "Sumo Squat",
+"Гоблет-приседания с пятками на возвышении": "Heel-Elevated Goblet Squat",
+"Фронтальные приседания с гантелями": "Dumbbell Front Squat",
+"Горизонтальный жим ногами сидя": "Seated Leg Press",
+"Сплит-приседания с гантелями": "Dumbbell Split Squat",
+"Шагающие выпады с гантелями": "Dumbbell Walking Lunge",
+"Выпады со штангой": "Barbell Lunge",
+"Болгарские сплит-приседания в Смите": "Smith Machine Bulgarian Split Squat",
+"Болгарские сплит-приседания со штангой": "Barbell Bulgarian Split Squat",
+"Выпады назад с дефицитом (с платформы)": "Deficit Reverse Lunge",
+"Боковые выпады с гирей у груди": "Goblet Lateral Lunge",
+"Пистолетик с опорой на петли TRX": "TRX Pistol Squat",
+"Пистолетик с отягощением": "Weighted Pistol Squat",
+"Разгибание голени с резиной сидя": "Seated Band Leg Extension",
+"Ягодичный мостик без веса": "Glute Bridge",
+"Ягодичный мостик с ногами на возвышении": "Feet-Elevated Glute Bridge",
+"Ягодичный мостик с гантелью на скамье": "Dumbbell Hip Thrust",
+"Ягодичный мостик в Смите": "Smith Machine Hip Thrust",
+"Становая тяга «сумо» с гирей": "Kettlebell Sumo Deadlift",
+"Становая тяга с гантелями": "Dumbbell Deadlift",
+"Румынская тяга с гирей": "Kettlebell Romanian Deadlift",
+"Румынская тяга в Смите": "Smith Machine Romanian Deadlift",
+"Гиперэкстензия на фитболе": "Stability Ball Back Extension",
+"Гиперэкстензия с отягощением": "Weighted Back Extension",
+"Обратная гиперэкстензия на лавке": "Bodyweight Reverse Hyperextension",
+"Отведение ноги назад с резиной": "Banded Glute Kickback",
+"Отведение ноги в сторону с резиной стоя": "Standing Band Hip Abduction",
+"Разгибание бедра в тренажёре": "Glute Kickback Machine",
+"Сгибание голени стоя в тренажёре": "Standing Leg Curl",
+"Сгибание голени с резиной лёжа": "Lying Band Leg Curl",
+"Сгибание ног на фитболе лёжа": "Stability Ball Leg Curl",
+"Приведение бедра лёжа на боку": "Side-Lying Hip Adduction",
+"Сведение ног в тренажёре сидя": "Seated Hip Adduction Machine",
+"Приведение ноги на нижнем блоке": "Cable Hip Adduction",
+"Отжимания от стены": "Wall Push-Up",
+"Отжимания от низкой перекладины": "Incline Push-Up on Bar",
+"Отжимания с резиной на спине": "Banded Push-Up",
+"Взрывные отжимания без хлопка": "Explosive Push-Up",
+"Отжимания на одной руке с опорой": "Incline One-Arm Push-Up",
+"Жим лёжа в Смите": "Smith Machine Bench Press",
+"Жим на наклонной скамье в Смите": "Smith Machine Incline Bench Press",
+"Жим в тренажёре на верх груди": "Incline Chest Press Machine",
+"Жим в кроссовере стоя": "Standing Cable Chest Press",
+"Жим гантели одной рукой лёжа": "Single-Arm Dumbbell Bench Press",
+"Жим штанги лёжа узким хватом": "Close-Grip Bench Press",
+"Жим штанги на обратно-наклонной скамье": "Decline Barbell Bench Press",
+"Разведения гантелей лёжа": "Dumbbell Fly",
+"Разведения гантелей на наклонной скамье": "Incline Dumbbell Fly",
+"Пуловер с гантелью лёжа": "Dumbbell Pullover",
+"Тяга рюкзака к поясу с опорой на стул": "Backpack Row",
+"Тяга резины к поясу стоя": "Standing Band Row",
+"Тяга резины к поясу в наклоне": "Bent-Over Band Row",
+"Австралийские подтягивания с ногами на возвышении": "Feet-Elevated Inverted Row",
+"Тяга одной рукой в TRX": "Single-Arm TRX Row",
+"Тяга Т-грифа в наклоне": "T-Bar Row",
+"Жим гантели с колена одной рукой": "Half-Kneeling Dumbbell Press",
+"Жим штанги одним концом с колена": "Half-Kneeling Landmine Press",
+"Жим в Смите сидя": "Smith Machine Shoulder Press",
+"Жим гантелей стоя": "Standing Dumbbell Overhead Press",
+"Жим штанги сидя": "Seated Barbell Overhead Press",
+"Отжимания на брусьях с резиной": "Band-Assisted Dips",
+"Негативные отжимания на брусьях": "Negative Dips",
+"Отжимания в гравитроне": "Assisted Dip Machine",
+"Подтягивания с опорой ногами": "Foot-Assisted Pull-Up",
+"Подтягивания на одной руке с помощью": "Assisted One-Arm Pull-Up",
+"Выход силой на кольцах": "Ring Muscle-Up",
+"Тяга верхнего блока обратным хватом": "Reverse-Grip Lat Pulldown",
+"Тяга сверху в рычажном тренажёре": "Plate-Loaded Lat Pulldown",
+"Пуловер с резиной прямыми руками": "Band Straight-Arm Pulldown",
+"Махи в стороны в тренажёре": "Lateral Raise Machine",
+"Разведение рук на заднюю дельту в кроссовере": "Cable Rear Delt Fly",
+"Тяга к подбородку": "Upright Row",
+"Шраги со штангой": "Barbell Shrug",
+"Сгибание рук с гантелями стоя": "Dumbbell Biceps Curl",
+"Концентрированное сгибание рук сидя": "Concentration Curl",
+"Сгибание рук с EZ-грифом": "EZ-Bar Curl",
+"Сгибание рук обратным хватом": "Reverse Curl",
+"Сгибание рук в тренажёре": "Machine Biceps Curl",
+"Разгибание рук над головой на блоке": "Cable Overhead Triceps Extension",
+"Сгибание запястий с гантелями": "Dumbbell Wrist Curl",
+"Разгибание запястий с гантелями": "Dumbbell Reverse Wrist Curl",
+"Подъём на носки в тренажёре стоя": "Standing Calf Raise Machine",
+"Подъём на носки в тренажёре для жима ногами": "Leg Press Calf Raise",
+"Планка с колен": "Knee Plank",
+"Планка на прямых руках": "High Plank",
+"Боковая планка с колен": "Kneeling Side Plank",
+"Боковая планка с подъёмом ноги": "Side Plank Leg Raise",
+"Подтягивание коленей к груди на фитболе": "Stability Ball Knee Tuck",
+"Скручивания на фитболе": "Stability Ball Crunch",
+"Броски медбола в стену с поворотом": "Rotational Medicine Ball Throw",
+"Подъём коленей в упоре на брусьях": "Captain's Chair Knee Raise",
+"Подъём прямых ног в упоре на брусьях": "Captain's Chair Leg Raise",
+"Подъём коленей в висе со скручиванием": "Hanging Oblique Knee Raise",
+"«Дворники» лёжа на полу": "Lying Windshield Wipers",
+"Покачивания в лодочке": "Hollow Rock",
+"Скручивания на наклонной скамье": "Decline Crunch",
+"Скручивания в тренажёре": "Ab Crunch Machine",
+"Наклоны в сторону с гантелью": "Dumbbell Side Bend",
+"Прыжки со скакалкой (обычные)": "Jump Rope",
+"Бой с тенью": "Shadow Boxing",
+"Подъём по ступенькам": "Stair Climbing Workout",
+"Быстрая ходьба": "Brisk Walking",
+"Лёгкий бег": "Easy Run",
+"Бег в горку": "Hill Sprints",
+"Ходьба в горку на беговой дорожке": "Incline Treadmill Walk",
+"Бег на беговой дорожке": "Treadmill Running",
+"Эллиптический тренажёр": "Elliptical Trainer",
+"Наружная ротация плеча с гантелью лёжа на боку": "Side-Lying Dumbbell External Rotation",
+"Наружная ротация плеча на блоке": "Cable External Rotation",
+"Внутренняя ротация плеча с резиной": "Band Internal Rotation",
+"Вис на одной руке": "One-Arm Dead Hang",
+"Махи ногами стоя": "Leg Swings",
+"Растяжка задней поверхности бедра лёжа": "Supine Hamstring Stretch",
+"Растяжка квадрицепса стоя": "Standing Quad Stretch",
+"Растяжка икр у стены": "Wall Calf Stretch",
+"Растяжка широчайших с опорой на скамью": "Kneeling Lat Stretch"
 };
 
 // Английское название: из скобок в самом названии, иначе из встроенного словаря.
@@ -169,3 +292,34 @@ export function nameRu(name) {
 }
 
 export const youtubeSearch = (q) => `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`;
+
+// ---------- Поиск упражнения по названию ----------
+export const norm = (s) => String(s).toLowerCase().replace(/ё/g, 'е');
+// Обиходные имена, которых нет ни в русском, ни в английском названии.
+const NICK = [
+  [/mountain climber/, 'скалолаз'], [/берпи/, 'бурпи'], [/jumping jack/, 'звездочка'], [/shuttle/, 'челнок'], [/sprint/, 'ускорение'], [/прыж/, 'прыжки прыжок'],
+  [/hip thrust/, 'хип траст'], [/ягодичн/, 'подъем таза'], [/swing/, 'свинг'], [/donkey/, 'донки кик'], [/nordic/, 'нордик'], [/румынск/, 'румынка'], [/trap bar/, 'трэп гриф'],
+  [/goblet/, 'кубок'], [/landmine/, 'ландмайн'], [/болгарск/, 'болгарка'], [/walking lunge/, 'ходьба выпадами'], [/step-up/, 'степ ап'], [/голени/, 'ног ноги'],
+  [/пек-дек/, 'бабочка'], [/разведения гантелей/, 'разводка'], [/bench dips/, 'обратные'], [/planche/, 'планш'],
+  [/австралийск/, 'горизонтальные'], [/верхнего блока/, 'вертикальная'], [/горизонтального блока|тяга блока/, 'нижнего'], [/выход силой/, 'выход на две'],
+  [/к подбородку/, 'протяжка'], [/стороны в наклоне|reverse pec/, 'задняя дельта'], [/hammer curl/, 'молотки'], [/spider curl/, 'паучьи'], [/monster/, 'монстр'],
+  [/v-up/, 'книжка'], [/sit-up/, 'сит ап ситап'], [/ab wheel/, 'колесо'], [/в одной руке/, 'чемодан'], [/фитбол|медбол/, 'мяч'], [/trx/, 'трх'],
+  [/stairmaster/, 'степпер'], [/эллиптич/, 'эллипс орбитрек'], [/гребной/, 'гребля'], [/велотренажер/, 'велосипед'], [/devil/, 'девил пресс'],
+];
+const ENDING = /(ами|ями|ыми|ими|ого|его|ому|ему|ах|ях|ая|яя|ое|ее|ые|ие|ый|ий|ой|ей|ых|их|ым|им|ом|ем|ам|ям|ов|ую|юю|а|я|о|е|ы|и|у|ю|ь)$/;
+const stem = (w) => { const s = w.replace(ENDING, ''); return s.length > 2 ? s : w; };
+const searchTexts = new Map();
+function searchText(ex) {
+  const key = `${ex.name}|${ex.equipment}|${ex.pattern}`;
+  if (!searchTexts.has(key)) {
+    const base = norm([ex.name, nameEn(ex.name), ex.equipment, musclesOf(ex)[0]].join(' '));
+    const text = [base, ...NICK.filter(([re]) => re.test(base)).map(([, w]) => w)].join(' ');
+    searchTexts.set(key, { text, words: text.split(/[^a-zа-я0-9]+/) });
+  }
+  return searchTexts.get(key);
+}
+// Все слова запроса в любом порядке и форме: «скакалка» находит «со скакалкой», «бицепс» — сгибания рук.
+export function nameHas(ex, q) {
+  const { text, words } = searchText(ex);
+  return norm(q).split(/\s+/).filter(Boolean).every((w) => text.includes(w) || words.some((x) => x.startsWith(stem(w))));
+}

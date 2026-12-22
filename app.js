@@ -3,14 +3,14 @@ import {
   WEEKS, MESO_WEEKS, WORKOUTS, PLACES, FLAGS, FMS_TESTS, CLIENT_FORMATS, formatOf, placeOf, selfLogs,
   isoDate, fmtDay, toDate, addDays, weekInfo, mesoOf, wimOf, weekStart, mesoInfo, weekMeta,
   planFor, fmtPlan, fmtWeight, targetReps, weightHint, fmsResult, activeFlags, rowWarnings, parqStatus,
-  placeOk, equipOf, equipList, MUSCLES, musclesOf, exMatch, exerciseTrends, attendance, clientStatus, shortName, rowsFor, workoutsWithRows, daysBetween,
+  LEVELS, levelName, levelNum, levelOrder, equipOf, equipList, MUSCLES, exMatch, exerciseTrends, attendance, clientStatus, shortName, rowsFor, workoutsWithRows, daysBetween,
   PICK_NAME, isPlaceholder, isUnload, nextWorkout, trainingDays, weekday, dayName, inCycle, nextCycle, repsUnit, trainerContact,
 } from './logic.js';
 import { PREP_KINDS, prepFor, prepOptions, prepWarn, insertPrep } from './prep.js';
 import { demoApi } from './demo.js';
-import { nameEn, nameRu, youtubeSearch } from './names-en.js';
+import { nameEn, nameRu, youtubeSearch, nameHas, norm } from './names-en.js';
 
-const APP_VERSION = 'v46'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v47'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -23,7 +23,6 @@ const PARQ = [
   'Назначал ли врач лекарства от давления или сердца?',
   'Есть ли другая причина, по которой вам не следует заниматься (беременность, недавняя операция и т. п.)?',
 ];
-const LEVELS = ['Начинающий', 'Средний', 'Продвинутый'];
 
 const S = {
   pw: localStorage.getItem(PW_KEY) || '',
@@ -37,7 +36,7 @@ const S = {
   logSel: {},       // выбор недели/тренировки в журнале
   allAlerts: false, // на главной показаны все клиенты с сигналами
   libQ: '',
-  libPattern: '', libPlace: '', libEquip: '', libMuscle: '',
+  libPattern: '', libPlace: '', libLevel: '', libEquip: '', libMuscle: '',
 };
 
 const $ = (s) => document.querySelector(s);
@@ -101,12 +100,16 @@ const chip = (text, tone = '') => (!tone || tone === 'muted' || tone === 'strong
   // Обычная подпись — серый текст; пилюля только у статусов, где цвет что-то значит.
   ? h('span', { class: `meta${tone === 'strong' ? ' meta--strong' : ''}`, text })
   : h('span', { class: `chip chip--${tone}`, text }));
-// Кнопка-иконка: квадрат 44×44, имя для скринридера и подсказка при наведении и фокусе с клавиатуры.
+// Уровень упражнения: столбики и слово. Без цвета: жёлтый и красный в кабинете значат «проблема».
+const levelTag = (n) => h('span', { class: 'lvl' },
+  h('span', { class: 'lvl__bars', 'aria-hidden': 'true' }, [1, 2, 3].map((i) => h('i', { class: i <= n ? 'is-on' : null }))), levelName(n));
+const LEVEL_OPTIONS = LEVELS.map((t, i) => [String(i + 1), t]);
 // 1 упражнение, 2 упражнения, 5 упражнений.
 function plural(n, one, few, many) {
   const a = n % 10, b = n % 100;
   return a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many;
 }
+// Кнопка-иконка: квадрат 44×44, имя для скринридера и подсказка при наведении и фокусе с клавиатуры.
 function iconBtn(label, ic, onclick, props = {}) {
   return h('button', { type: 'button', class: 'icon', 'aria-label': label, 'data-tip': label, onclick, ...props }, icon(ic));
 }
@@ -571,6 +574,11 @@ const byId = (list, id) => list.find((x) => x.id === id);
 const schemeOf = (c) => byId(S.data.schemes, c.scheme_id) || null;
 const exByName = (name) => S.data.exercises.find((e) => e.name === name);
 const exOf = (row) => byId(S.data.exercises, row.exercise_id) || exByName(row.name);
+// Уровней нет, пока в базе не выполнен новый schema.sql: тогда их не показываем и не сохраняем.
+const hasLevels = () => DEMO || !S.data.exercises.length || S.data.exercises.some((e) => 'level' in e);
+// «Проще» и «сложнее» в библиотеке — другое упражнение или подсказка словами («Меньше вес»). Заменять можно только на упражнение.
+const linkOf = (ex, key) => (ex?.[key] ? { to: exByName(ex[key]) || null, text: ex[key] } : null);
+const lowerFirst = (s) => s[0].toLowerCase() + s.slice(1);
 const rowsOf = (c) => S.data.plan_rows.filter((r) => r.client_id === c.id);
 // Программа клиента — только строки с выбранным упражнением.
 const programOf = (c) => rowsOf(c).filter((r) => !isPlaceholder(r));
@@ -1432,8 +1440,9 @@ function tabLog(c) {
         } }));
       }
       if (hint?.tone === 'bad' || hint?.tone === 'warn') {
-        const ex = exOf(r);
-        if (ex?.regression) actEl.append(h('button', { class: 'btn btn--small', text: `Заменить на регрессию`, onclick: async () => { await swapExercise(r, ex.regression); toast(`Теперь: ${ex.regression}`); render(); } }));
+        const easier = linkOf(exOf(r), 'regression');
+        if (easier && !easier.to) actEl.append(h('span', { class: 'small', text: `Сделать проще: ${lowerFirst(easier.text)}` }));
+        else if (easier && !rowWarnings(easier.to, activeFlags(c), placeOf(c, meso, sel.workout), levelNum(c.level)).length) actEl.append(h('button', { class: 'btn btn--small btn--wrap', text: `Заменить на проще: ${easier.text}`, onclick: async () => { await swapExercise(r, easier.text); toast(`Теперь: ${easier.text}`); render(); } }));
       }
     };
     const num = (key, label, props = {}) => {
@@ -1444,7 +1453,7 @@ function tabLog(c) {
       return h('label', {}, h('span', { class: 'prow__lbl', text: label }), el);
     };
     update();
-    const warns = rowWarnings(exOf(r), activeFlags(c), placeOf(c, meso, sel.workout));
+    const warns = rowWarnings(exOf(r), activeFlags(c), placeOf(c, meso, sel.workout), levelNum(c.level));
     // Вес и повторы из плана — только в пустые поля. Запас и боль не выдумываем: это ощущения клиента.
     const planned = { weight: p.weight, reps: targetReps(p.reps) };
     const empty = () => Object.keys(planned).filter((k) => planned[k] !== null && planned[k] !== undefined && d[k] === '');
@@ -1460,7 +1469,7 @@ function tabLog(c) {
     const card = h('div', { class: 'lrow', oninput: () => { offer(); offerAll(); missing?.remove(); } },
       missing,
       h('div', {},
-        h('div', { class: 'lrow__name' }, `${r.block ? `${r.block} · ` : ''}${r.name}`, warns.length ? h('span', { class: 'warn', text: `  ${warns.join(' ')}` }) : null),
+        h('div', { class: 'lrow__name' }, `${r.block ? `${r.block} · ` : ''}${r.name}`, warns.length ? h('span', { class: 'warn', text: `  ${warns.join('. ')}` }) : null),
         h('div', { class: 'lrow__planrow' },
           h('div', { class: 'lrow__plan num', text: [`План: ${fmtPlan(p)}`, p.tempo && `темп ${p.tempo}`, p.rest && `отдых ${p.rest}`, p.unload && 'разгрузка'].filter(Boolean).join(' · ') }),
           fillBtn),
@@ -1813,17 +1822,20 @@ function nextBlock(b) {
   return mt[2] === '1' ? `${mt[1]}2` : `${String.fromCharCode(mt[1].charCodeAt(0) + 1)}1`;
 }
 
-// Выбор упражнения нажатием: поиск, фильтр по паттерну строки и по месту.
+// Выбор упражнения нажатием: поиск, фильтр по паттерну строки и по месту, группы по уровню.
 function exercisePicker(c, r, place) {
-  const st = { q: '', pattern: rowPattern(c, r), place, equip: '', muscle: '' };
+  const st = { q: '', pattern: rowPattern(c, r), place, level: '', equip: '', muscle: '' };
+  const my = levelNum(c.level);
+  const patterns = allPatterns();
   const list = h('div', { class: 'picklist' });
-  const q = h('input', { class: 'input', type: 'search', placeholder: 'Например: тяга или row' });
-  const pat = pick(allPatterns(), st.pattern, (v) => { st.pattern = v; draw(); }, { empty: 'Все паттерны', label: 'Паттерн', custom: false });
+  const q = h('input', { class: 'input', type: 'search', placeholder: 'тяга или row' });
+  const pat = pick(patterns, st.pattern, (v) => { st.pattern = v; draw(); }, { empty: 'Все паттерны', label: 'Паттерн', custom: false });
   const where = pick(PLACES, st.place, (v) => { st.place = v; draw(); }, { empty: 'Любое место', label: 'Где', custom: false });
+  const lvl = pick(LEVEL_OPTIONS, '', (v) => { st.level = v; draw(); }, { empty: 'Любой', label: 'Уровень', custom: false });
   const eq = pick(equipList(S.data.exercises), '', (v) => { st.equip = v; draw(); }, { empty: 'Любой', label: 'Инвентарь', custom: false });
   const mus = pick(MUSCLES, '', (v) => { st.muscle = v; draw(); }, { empty: 'Все группы', label: 'Мышцы', custom: false });
-  const filtered = () => st.pattern || st.place || st.equip || st.muscle;
-  const resetAll = () => { Object.assign(st, { pattern: '', place: '', equip: '', muscle: '' }); [pat, where, eq, mus].forEach((x) => { x.value = ''; }); draw(); };
+  const filtered = () => st.pattern || st.place || st.level || st.equip || st.muscle;
+  const resetAll = () => { Object.assign(st, { pattern: '', place: '', level: '', equip: '', muscle: '' }); [pat, where, lvl, eq, mus].forEach((x) => { x.value = ''; }); draw(); };
   let wrap;
   const choose = async (name) => {
     const ex = exByName(name);
@@ -1833,20 +1845,26 @@ function exercisePicker(c, r, place) {
     else if (st.pattern) await setRowPattern(c, r, st.pattern);
     wrap.remove(); render();
   };
+  const item = (e) => h('button', { type: 'button', class: `pickitem${e.name === r.name ? ' is-on' : ''}`, onclick: () => choose(e.name) },
+    h('span', { class: 'pickitem__name', text: e.name }), h('span', { class: 'pickitem__meta', text: [st.pattern ? null : e.pattern, ...equipOf(e)].filter(Boolean).join(', ') }));
   function draw() {
-    const term = st.q.trim().toLowerCase();
-    const found = S.data.exercises.filter((e) => exMatch(e, st) && (!term || e.name.toLowerCase().includes(term) || nameEn(e.name).toLowerCase().includes(term)));
+    const term = st.q.trim();
+    const found = S.data.exercises.filter((e) => exMatch(e, st) && (!term || nameHas(e, term)))
+      .sort((a, b) => patterns.indexOf(a.pattern) - patterns.indexOf(b.pattern) || sortKey(a.name).localeCompare(sortKey(b.name), 'ru'));
+    // Сначала уровень клиента, потом остальные; упражнения без уровня — в конце.
+    const groups = [...levelOrder(my), 0].map((n) => [n, found.filter((e) => (e.level || 0) === n)]).filter(([, l]) => l.length);
     // Пустые части (null) пропускаем, иначе браузер печатает их словом «null».
     list.replaceChildren(...[
-      found.slice(0, 120).map((e) => h('button', { type: 'button', class: `pickitem${e.name === r.name ? ' is-on' : ''}`, onclick: () => choose(e.name) },
-        h('span', { class: 'pickitem__name', text: e.name }), h('span', { class: 'pickitem__meta', text: [e.pattern, ...equipOf(e)].filter(Boolean).join(', ') }))),
+      groups.map(([n, l]) => [
+        n || groups.length > 1 ? h('h3', { class: 'picklist__h' }, n ? levelTag(n) : 'Без уровня', n && n === my ? h('span', { class: 'small muted', text: 'уровень клиента' }) : null) : null,
+        l.map(item)]),
       found.length ? null : emptyState('Ничего не нашлось', term ? 'Сбрось фильтры или впиши упражнение как есть.' : 'Под эти фильтры упражнений нет.',
         filtered() ? act('Сбросить фильтры', resetAll, true) : null),
-      term ? h('button', { type: 'button', class: 'btn btn--small', style: 'justify-self:start', text: `Вписать как есть: «${st.q.trim()}»`, onclick: () => choose(st.q.trim()) }) : null].flat().filter(Boolean));
+      term ? h('button', { type: 'button', class: 'btn btn--small', style: 'justify-self:start', text: `Вписать как есть: «${term}»`, onclick: () => choose(term) }) : null].flat(Infinity).filter(Boolean));
   }
   q.addEventListener('input', () => { st.q = q.value; draw(); });
   draw();
-  wrap = sheet('Упражнение', h('div', { class: 'meso-box' }, field('Найти по названию', q), h('div', { class: 'grid2' }, field('Паттерн движения', pat), field('Где', where), field('Инвентарь', eq), field('Группа мышц', mus)), list), (w) => [h('button', { class: 'btn btn--ghost', text: 'Закрыть', onclick: () => w.remove() })]);
+  wrap = sheet('Упражнение', h('div', { class: 'meso-box' }, h('div', { class: 'grid2' }, field('Найти по названию', q), field('Паттерн движения', pat), field('Где', where), hasLevels() ? field('Уровень', lvl) : null, field('Инвентарь', eq), field('Группа мышц', mus)), list), (w) => [h('button', { class: 'btn btn--ghost', text: 'Закрыть', onclick: () => w.remove() })]);
 }
 
 const BLOCKS = ['A1', 'A2', 'A3', 'B1', 'B2', 'B3', 'C1', 'C2', 'C3', 'D1', 'D2', 'D3', 'E1', 'E2', 'E3'];
@@ -1859,19 +1877,25 @@ const RESTS = ['30', '45', '60', '75', '90', '120', '150', '180'].map((v) => [v,
 function rowMenu(c, r, flags, place, siblings) {
   const ex = exOf(r);
   let wrap;
-  const item = (text, run, extra = '') => h('button', { type: 'button', class: `btn ${extra}`, text, onclick: async () => { wrap.remove(); await run(); } });
-  const swap = async (name) => { await swapExercise(r, name); render(); };
+  const item = (text, run, extra = '', note = '') => h('button', { type: 'button', class: `btn ${extra}`, onclick: async () => { wrap.remove(); await run(); } }, h('span', {}, text, note ? h('span', { class: 'warn menu__warn', text: note }) : null));
+  // Другое упражнение можно поставить сразу, подсказку словами («Меньше вес») показываем текстом.
+  const step = (key, word) => {
+    const l = linkOf(ex, key);
+    if (!l) return null;
+    if (!l.to) return h('p', { class: 'menu__hint', text: `Сделать ${word}: ${lowerFirst(l.text)}` });
+    return item(`Заменить на ${word}: ${l.text}`, async () => { await swapExercise(r, l.text); render(); }, '', rowWarnings(l.to, flags, place, levelNum(c.level)).join('. '));
+  };
   wrap = sheet(r.name, h('div', { class: 'menu' },
     item('Подобрать замену с ИИ', () => aiSwapSheet(c, r, place, flags, siblings)),
-    ex?.regression ? item(`Заменить на проще: ${ex.regression}`, () => swap(ex.regression)) : null,
-    ex?.progression ? item(`Заменить на сложнее: ${ex.progression}`, () => swap(ex.progression)) : null,
+    step('regression', 'проще'),
+    step('progression', 'сложнее'),
     item('Удалить из программы', () => removeWithUndo('plan_rows', r, `«${r.name}» удалено из программы`), 'btn--danger')),
   (w) => [h('button', { type: 'button', class: 'btn btn--ghost', text: 'Закрыть', onclick: () => w.remove() })]);
 }
 
 function programRow(c, r, flags, place, siblings = []) {
   const ex = exOf(r);
-  const warns = rowWarnings(ex, flags, place);
+  const warns = rowWarnings(ex, flags, place, levelNum(c.level));
   const upd = async (patch) => { await save('plan_rows', { id: r.id, ...patch }); };
   const loads = [...(r.loads || [null, null, null, null])];
   while (loads.length < 4) loads.push(null);
@@ -1899,7 +1923,7 @@ function programRow(c, r, flags, place, siblings = []) {
         h('div', { class: 'prow__pat' },
           pick(allPatterns(), pattern, async (v) => { await setRowPattern(c, r, v || null); render(); }, { empty: 'Паттерн не выбран', label: 'Паттерн движения', cls: 'prow__patsel', custom: false }),
           !ex && !unpicked ? h('span', { class: 'small muted', text: 'Нет в библиотеке' }) : null,
-          warns.length ? h('span', { class: 'small warn', text: warns.join(' ') }) : null))),
+          warns.length ? h('span', { class: 'small warn', text: warns.join('. ') }) : null))),
     h('div', { class: 'prow__nums' },
       small('Подх.', pick(SETS, r.sets, (v) => upd({ sets: v === '' ? null : Number(v) || null }), { label: 'Подходы' })),
       small('Повторы', pick(REPS, r.reps, (v) => upd({ reps: v }), { label: 'Повторы' })),
@@ -1959,7 +1983,7 @@ async function ai(op, payload) {
 function aiBase(c) {
   const fms = fmsResult(c.fms);
   return {
-    client: { sex: c.sex, age: c.age, height: c.height, weight: c.weight, level: c.level, goal: c.goal, format: formatOf(c).label, equipment: c.equipment, notes: (c.notes || '').slice(0, 300) },
+    client: { sex: c.sex, age: c.age, height: c.height, weight: c.weight, level: levelName(levelNum(c.level)) || c.level, goal: c.goal, format: formatOf(c).label, equipment: c.equipment, notes: (c.notes || '').slice(0, 300) },
     flags: activeFlags(c),
     fms: { total: fms.total, risk: fms.risk, tests: fms.rows.filter((x) => x.score !== null).map((x) => ({ test: x.name.split(' (')[0], score: x.score, asym: x.asym, pain: x.pain })) },
     scheme: schemeOf(c)?.name || null,
@@ -2063,7 +2087,7 @@ function aiSwapSheet(c, r, place, flags, siblings) {
     go.onclick = async () => {
       list.replaceChildren(skStatus('Подбираю замены…'), h('div', { class: 'sk-in', 'aria-hidden': 'true', style: 'display:grid;gap:8px' }, Array.from({ length: 3 }, () => h('div', { class: 'card sk-card' }, sk('50%', 16), sk('90%')))));
       try {
-        const ctx = { client: aiBase(c).client, flags, place, reason: reason.value.trim(), row: { name: r.name, workout: r.workout, sets: r.sets, reps: r.reps }, used: siblings.map((x) => x.name) };
+        const ctx = { client: aiBase(c).client, flags, place, reason: reason.value.trim(), row: { name: r.name, pattern: rowPattern(c, r), workout: r.workout, sets: r.sets, reps: r.reps }, used: siblings.map((x) => x.name) };
         const { options } = await aiBusy(go, 'Подбираю…', () => ai('swap', { ctx })).catch((e) => { list.replaceChildren(); throw e; });
         list.replaceChildren();
         if (!options.length) list.append(h('p', { class: 'muted small', text: 'Подходящих замен не нашлось.' }));
@@ -2284,7 +2308,7 @@ function tabProfile(c) {
         field('Рост, см', input(c.height, (v) => up({ height: num(v) }), { inputmode: 'decimal' })),
         field('Вес, кг', input(c.weight, (v) => up({ weight: num(v) }), { inputmode: 'decimal' }))),
       h('div', { class: 'grid2' },
-        field('Уровень', select([['', '—'], ...LEVELS], c.level, (v) => up({ level: v || null }))),
+        field('Уровень', select([['', '—'], ...LEVELS], levelName(levelNum(c.level)), (v) => up({ level: v || null }))),
         field('Цель', input(c.goal, (v) => up({ goal: v })))),
       h('div', { class: 'grid2' },
         field('Где тренируется', select(CLIENT_FORMATS.map((f) => [f.id, f.label]), formatOf(c).id, async (v) => { await up({ format: v }); render(); })),
@@ -2362,30 +2386,34 @@ async function copyText(text, done) {
 }
 function viewLibrary() {
   const patterns = [...new Set(S.data.exercises.map((e) => e.pattern).filter(Boolean))];
-  const q = S.libQ.trim().toLowerCase();
-  const lf = { pattern: S.libPattern, place: S.libPlace, equip: S.libEquip, muscle: S.libMuscle };
-  const list = S.data.exercises.filter((e) => exMatch(e, lf) && (!q || e.name.toLowerCase().includes(q) || nameEn(e.name).toLowerCase().includes(q)))
+  const q = S.libQ.trim();
+  const levels = hasLevels();
+  const lf = { pattern: S.libPattern, place: S.libPlace, level: S.libLevel, equip: S.libEquip, muscle: S.libMuscle };
+  const list = S.data.exercises.filter((e) => exMatch(e, lf) && (!q || nameHas(e, q)))
     .sort((a, b) => sortKey(a.name).localeCompare(sortKey(b.name), 'ru'));
   const LIB_PER = 50;
   const libPage = Math.min(S.libPage || 1, Math.max(1, Math.ceil(list.length / LIB_PER)));
   return [
     topBar(h('button', { class: 'btn btn--ghost btn--small', onclick: () => go('#/'), text: 'Клиенты' })),
     h('div', { class: 'section' }, h('h1', { class: 'h1', text: 'Упражнения' }), h('button', { class: 'btn btn--primary btn--small', text: 'Добавить упражнение', onclick: () => exerciseSheet({ gym: true }) })),
+    levels ? null : h('p', { class: 'flow-warn', style: 'margin-bottom:12px', text: 'Чтобы появились уровни и новые упражнения, выполни файл schema.sql в Supabase → SQL Editor ещё раз и обнови страницу.' }),
     h('div', { class: 'grid2', style: 'margin-bottom:8px' },
-      field(`Найти упражнение (всего ${S.data.exercises.length})`, h('input', { class: 'input', id: 'libq', type: 'search', placeholder: 'Например: присед или squat', value: S.libQ, oninput: (e) => { S.libQ = e.target.value; S.libPage = 1; const pos = e.target.selectionStart; render(); const el = $('#libq'); el.focus(); el.setSelectionRange(pos, pos); } })),
+      field(`Найти среди ${S.data.exercises.length}`, h('input', { class: 'input', id: 'libq', type: 'search', placeholder: 'тяга или row', value: S.libQ, oninput: (e) => { S.libQ = e.target.value; S.libPage = 1; const pos = e.target.selectionStart; render(); const el = $('#libq'); el.focus(); el.setSelectionRange(pos, pos); } })),
       field('Паттерн движения', select([['', 'Все паттерны'], ...patterns], S.libPattern, (v) => { S.libPattern = v; S.libPage = 1; render(); }))),
-    h('div', { class: 'grid3', style: 'margin-bottom:8px' },
+    h('div', { class: levels ? 'grid4' : 'grid3', style: 'margin-bottom:8px' },
       field('Где', select([['', 'Любое место'], ...PLACES], S.libPlace, (v) => { S.libPlace = v; S.libPage = 1; render(); })),
+      levels ? field('Уровень', select([['', 'Любой'], ...LEVEL_OPTIONS], S.libLevel, (v) => { S.libLevel = v; S.libPage = 1; render(); })) : null,
       field('Инвентарь', select([['', 'Любой'], ...equipList(S.data.exercises)], S.libEquip, (v) => { S.libEquip = v; S.libPage = 1; render(); })),
       field('Группа мышц', select([['', 'Все группы'], ...MUSCLES], S.libMuscle, (v) => { S.libMuscle = v; S.libPage = 1; render(); }))),
-    dataTable('dt--lib', ['Название ↑', 'Паттерн', 'Где можно', 'Ограничения', ''], list.slice((libPage - 1) * LIB_PER, libPage * LIB_PER).map((e) => dtRow(() => exerciseSheet(e), [
+    dataTable('dt--lib', ['Название ↑', 'Паттерн', 'Уровень', 'Где можно', 'Ограничения', ''], list.slice((libPage - 1) * LIB_PER, libPage * LIB_PER).map((e) => dtRow(() => exerciseSheet(e), [
       h('div', { class: 'dt__main' }, h('button', { class: 'dt__link', text: e.name })),
       h('div', { 'data-label': 'Паттерн' }, chip(e.pattern || '—', 'muted')),
+      h('div', { class: e.level ? '' : 'is-blank', 'data-label': 'Уровень' }, e.level ? levelTag(e.level) : chip('—', 'muted')),
       h('div', { 'data-label': 'Где' }, chip([e.home && 'Дом', e.outdoor && 'Площадка', e.gym && 'Зал'].filter(Boolean).join(', ') || '—', 'muted')),
       h('div', { class: e.flag ? '' : 'is-blank', 'data-label': 'Ограничения' }, e.flag ? chip(e.flag, 'warn') : chip('—', 'muted')),
       iconBtn('Скопировать название', 'copy', () => copyText(e.name, 'Название скопировано'), { 'aria-label': `Скопировать название: ${e.name}` })])),
     emptyState('Упражнений не нашлось', `Нет упражнений${q ? ` по запросу «${S.libQ.trim()}»` : ' под эти фильтры'}. Сбрось фильтры или добавь своё.`,
-      act('Сбросить фильтры', () => { Object.assign(S, { libQ: '', libPattern: '', libPlace: '', libEquip: '', libMuscle: '', libPage: 1 }); render(); }, true), act('Добавить упражнение', () => exerciseSheet({ gym: true, name: S.libQ.trim() })))),
+      act('Сбросить фильтры', () => { Object.assign(S, { libQ: '', libPattern: '', libPlace: '', libLevel: '', libEquip: '', libMuscle: '', libPage: 1 }); render(); }, true), act('Добавить упражнение', () => exerciseSheet({ gym: true, name: S.libQ.trim() })))),
     pager(list.length, libPage, LIB_PER, (p) => { S.libPage = p; render(); scrollTo(0, 0); }),
   ];
 }
@@ -2415,12 +2443,13 @@ function exerciseSheet(e) {
     enField,
     h('div', { class: 'grid2' },
       field('Паттерн', select([['', '—'], ...patterns], d.pattern, (v) => { d.pattern = v; })),
-      field('Инвентарь', input(d.equipment, (v) => { d.equipment = v; }))),
+      field('Инвентарь', input(d.equipment, (v) => { d.equipment = v; })),
+      hasLevels() ? field('Уровень', select([['', '—'], ...LEVEL_OPTIONS], d.level, (v) => { d.level = Number(v) || null; })) : null,
+      field('Ограничение', select([['', 'Нет'], ...FLAGS], d.flag, (v) => { d.flag = v || null; }))),
     h('div', { class: 'row' }, [['home', 'Дом'], ['outdoor', 'Площадка'], ['gym', 'Зал']].map(([k, t]) =>
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: d[k], onchange: (ev) => { d[k] = ev.target.checked; } }), t))),
     field('Регрессия (проще)', input(d.regression, (v) => { d.regression = v; }, { list: 'exlist2' })),
     field('Прогрессия (сложнее)', input(d.progression, (v) => { d.progression = v; }, { list: 'exlist2' })),
-    field('Флаг ограничения', select([['', 'Нет'], ...FLAGS], d.flag, (v) => { d.flag = v || null; })),
     field('Заметки тренера', input(d.notes, (v) => { d.notes = v; })),
     h('datalist', { id: 'exlist2' }, S.data.exercises.map((x) => h('option', { value: x.name })))),
   (wrap) => [
@@ -2441,7 +2470,6 @@ function exerciseSheet(e) {
 // «Ключевые слова: …» и «Источник: …», дальше текст. Грузятся один раз при первом заходе.
 const REF_FILES = ['01-clients', '02-anatomy', '03-biomech', '04-energy', '05-training', '06-period', '07-fms', '08-nutrition', '09-firstaid', '10-abc'];
 const REF = { sections: null, articles: [], loading: null, error: '', q: '', sec: '' };
-const norm = (s) => String(s).toLowerCase().replace(/ё/g, 'е');
 
 function parseRef(md, file) {
   const sec = { file, title: file, articles: [] };
