@@ -89,6 +89,8 @@ export default async function handler(req, res) {
       scheme: schemes[0] || null,
       rows: rows.map(({ exercise_id, ...r }) => ({ ...r, video: video[exercise_id] || null })),
       warmups,
+      // Телефон или @имя тренера для кнопки «Написать тренеру». Не задано — клиент сам выберет чат.
+      trainer: String(process.env.TRAINER_CONTACT || '').trim(),
       logs: logs.map(only(LOG_FIELDS)),
     });
   } catch (e) {

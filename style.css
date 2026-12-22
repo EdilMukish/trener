@@ -626,3 +626,13 @@ a.back { text-decoration: none; }
 .cyc__head { display: block; margin: 16px 0 4px; }
 .cyc { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; font-size: 14px; }
 .cyc .num { flex: none; text-align: right; }
+
+/* Страница клиента: свёрнутая разминка и кнопка тренеру */
+.wu-box { margin-top: 16px; }
+.wu-box > summary { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; }
+.wu-box > summary::before { content: ''; width: 8px; height: 8px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(-45deg); }
+.wu-box[open] > summary::before { transform: rotate(45deg); }
+.wu-box > summary::-webkit-details-marker { display: none; }
+.wu-box > summary { list-style: none; }
+.ask { min-height: 44px; text-decoration: none; justify-self: start; align-self: flex-start; }
+.ex-card a.ask { color: var(--ink); }

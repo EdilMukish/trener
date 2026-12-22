@@ -4,12 +4,12 @@ import {
   isoDate, fmtDay, toDate, addDays, weekInfo, mesoOf, wimOf, weekStart, mesoInfo, weekMeta,
   planFor, fmtPlan, fmtWeight, targetReps, weightHint, fmsResult, activeFlags, rowWarnings, parqStatus,
   placeOk, equipOf, equipList, MUSCLES, musclesOf, exMatch, exerciseTrends, attendance, clientStatus, shortName, rowsFor, workoutsWithRows, daysBetween,
-  PICK_NAME, isPlaceholder, isUnload, nextWorkout, trainingDays, weekday, dayName, inCycle, nextCycle,
+  PICK_NAME, isPlaceholder, isUnload, nextWorkout, trainingDays, weekday, dayName, inCycle, nextCycle, repsUnit,
 } from './logic.js';
 import { demoApi } from './demo.js';
 import { nameEn, nameRu, youtubeSearch } from './names-en.js';
 
-const APP_VERSION = 'v42'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v43'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -161,6 +161,8 @@ function checkFields(els) {
   if (bad[0]) { bad[0].scrollIntoView({ block: 'center', behavior: scrollMode() }); bad[0].focus({ preventScroll: true }); }
   return !bad.length;
 }
+// В повторах один подход: «10/10/8» объясняем, а не называем ошибкой в числе.
+const repsErr = (v) => (numErr(v) ? 'Одно число: лучший подход' : '');
 function numErr(v, mode = 'decimal') {
   const t = String(v ?? '').trim();
   if (!t) return '';
@@ -601,10 +603,10 @@ function render(quiet = false) {
   app.replaceChildren(...parts.flat(Infinity).filter((x) => x !== null && x !== undefined && x !== false));
   window.scrollTo({ top: keep ? y : 0 });
   restoreFocus(app, fk);
-  // Мягкая подмена вместо резкой: короткое проявление нового содержимого.
-  if (!first && quiet !== true && !reduced()) {
+  // Проявляем только новый экран: обновление того же самого не должно мигать после каждого нажатия.
+  if (!first && !keep && quiet !== true && !reduced()) {
     app.getAnimations().forEach((a) => a.cancel());
-    app.animate([{ opacity: keep ? 0.55 : 0 }, { opacity: 1 }], { duration: keep ? 150 : 200, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' });
+    app.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' });
   }
 }
 
@@ -1415,7 +1417,7 @@ function tabLog(c) {
     };
     const num = (key, label, props = {}) => {
       const isWhole = key === 'rir' || key === 'pain';
-      const el = guard(h('input', { class: 'input num', 'data-num': key, inputmode: isWhole ? 'numeric' : 'decimal', value: d[key], placeholder: props.ph ?? '', oninput: (e) => { d[key] = e.target.value.replace(',', '.'); update(); keep(); } }), isWhole ? wholeErr : numErr);
+      const el = guard(h('input', { class: 'input num', 'data-num': key, inputmode: isWhole ? 'numeric' : 'decimal', value: d[key], placeholder: props.ph ?? '', oninput: (e) => { d[key] = e.target.value.replace(',', '.'); update(); keep(); } }), isWhole ? wholeErr : key === 'reps' ? repsErr : numErr);
       numEls.push(el);
       if (key === 'reps') repsEls.set(r.id, el);
       return h('label', {}, h('span', { class: 'prow__lbl', text: label }), el);
@@ -1433,7 +1435,9 @@ function tabLog(c) {
     // С клавиатуры ведём дальше к запасу; касанием фокус не переносим, чтобы не выскакивала клавиатура.
     fillBtn.addEventListener('click', (e) => { fill(); if (e.detail === 0) card.querySelector('[data-num="rir"]').focus({ preventScroll: true }); });
     fillers.push({ fill, empty });
-    const card = h('div', { class: 'lrow', oninput: () => { offer(); offerAll(); } },
+    const missing = S.missing?.date === sel.date && S.missing.ids.has(r.id) ? h('div', { class: 'hint hint--warn', text: 'Не записано' }) : null;
+    const card = h('div', { class: 'lrow', oninput: () => { offer(); offerAll(); missing?.remove(); } },
+      missing,
       h('div', {},
         h('div', { class: 'lrow__name' }, `${r.block ? `${r.block} · ` : ''}${r.name}`, warns.length ? h('span', { class: 'warn', text: `  ${warns.join(' ')}` }) : null),
         h('div', { class: 'lrow__planrow' },
@@ -1441,8 +1445,9 @@ function tabLog(c) {
           fillBtn),
         prev ? h('div', { class: 'lrow__prev num', text: `Прошлый раз ${fmtDay(prev.date)}${prev.by_client ? ' (отметил клиент)' : ''}: ${fmtWeight(prev.weight)} × ${prev.reps ?? '—'}, запас ${prev.rir ?? '—'}${Number(prev.pain) ? `, боль ${prev.pain}` : ''}${prev.comment ? ` · «${prev.comment}»` : ''}` }) : null,
         r.note ? h('div', { class: 'lrow__prev', text: r.note }) : null),
+      h('div', { class: 'small muted', text: 'Лучший подход' }),
       h('div', { class: 'lrow__inputs' },
-        num('weight', 'Вес, кг', { ph: p.weight ?? '' }), num('reps', 'Повторы', { ph: targetReps(p.reps) ?? '' }), num('rir', 'Запас'), num('pain', 'Боль 0–10')),
+        num('weight', 'Вес, кг', { ph: p.weight ?? '' }), num('reps', repsUnit(p.reps), { ph: targetReps(p.reps) ?? '' }), num('rir', 'Запас'), num('pain', 'Боль 0–10')),
       h('label', {}, h('span', { class: 'prow__lbl', text: 'Комментарий' }), h('input', { class: 'input', value: d.comment, placeholder: 'Например: последний подход тяжело', oninput: (e) => { d.comment = e.target.value; keep(); } })),
       hintEl, actEl);
     offer();
@@ -1472,7 +1477,10 @@ function tabLog(c) {
       } });
       for (const r of todo) draftAll.delete(r.id);
       keep();
-      toast(`Тренировка сохранена: ${todo.length} упр.`);
+      // Неполная запись не должна выглядеть полной: считаем по всем упражнениям дня и отмечаем пустые.
+      const empty = list.filter((r) => !allLogsOf(c).some((l) => l.plan_row_id === r.id && l.date === sel.date)).map((r) => r.id);
+      S.missing = empty.length ? { date: sel.date, ids: new Set(empty) } : null;
+      toast(empty.length ? `Сохранено ${list.length - empty.length} из ${list.length}. Пустые отмечены.` : 'Тренировка записана целиком');
       render();
     } catch (e) {
       showError(e);
@@ -1614,7 +1622,12 @@ function tabProgram(c) {
     render();
   };
   const dayChips = h('div', { class: 'daypick', role: 'group', 'aria-label': 'Дни тренировок' },
-    DAYS.map((d) => h('button', { type: 'button', class: `daypick__d${shownDays.includes(d) ? ' is-on' : ''}${!ownDays.length && shownDays.includes(d) ? ' is-scheme' : ''}`, 'aria-pressed': String(shownDays.includes(d)), text: d, onclick: () => toggleDay(d) })));
+    DAYS.map((d) => h('button', { type: 'button', class: `daypick__d${shownDays.includes(d) ? ' is-on' : ''}${!ownDays.length && shownDays.includes(d) ? ' is-scheme' : ''}`, 'aria-pressed': String(shownDays.includes(d)), text: d, onclick: async (e) => {
+      const b = e.currentTarget;
+      b.setAttribute('aria-pressed', String(b.classList.toggle('is-on')));
+      b.classList.remove('is-scheme');
+      try { await toggleDay(d); } catch (err) { render(); throw err; }
+    } })));
   const perWeek = shownDays.length || Number(info.per_week) || 0;
   const daysLabel = `Дни тренировок${perWeek ? `, ${perWeek} в неделю` : ''}${!ownDays.length && shownDays.length ? ' (по схеме)' : ''}`;
   const mesoBox = h('div', { class: 'meso-box' },
@@ -2172,10 +2185,10 @@ function tabProfile(c) {
     ),
     h('div', { class: 'section' }, h('h2', { class: 'h2', style: 'white-space:nowrap', text: 'Скрининг PAR-Q' }), chip(ps.text, ps.tone)),
     PARQ.map((q, i) => h('div', { class: 'q' }, h('span', { text: `${i + 1}. ${q}` }),
-      h('div', { class: 'yn' }, ['Да', 'Нет'].map((v) => h('button', { class: parq[i] === v ? (v === 'Да' ? 'is-yes' : 'is-no') : '', text: v, onclick: async () => {
+      h('div', { class: 'yn' }, ['Да', 'Нет'].map((v) => h('button', { class: parq[i] === v ? (v === 'Да' ? 'is-yes' : 'is-no') : '', text: v, onclick: async (e) => {
         parq[i] = parq[i] === v ? null : v;
-        await up({ parq: [...parq] });
-        render();
+        for (const b of e.currentTarget.parentElement.children) b.className = parq[i] === b.textContent ? (b.textContent === 'Да' ? 'is-yes' : 'is-no') : '';
+        try { await up({ parq: [...parq] }); } finally { render(); }
       } }))))),
     h('div', { class: 'grid2', style: 'margin-top:8px' },
       field('Согласие клиента получено (дата)', input(c.consent_date, (v) => up({ consent_date: v || null }), { type: 'date' })),

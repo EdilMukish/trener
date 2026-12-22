@@ -106,6 +106,17 @@ export function targetReps(reps) {
   return Math.max(...nums);
 }
 
+// Что писать во второе поле: планку меряют секундами, прогулку метрами.
+export function repsUnit(reps) {
+  const s = String(reps ?? '').toLowerCase();
+  const only = (u) => new RegExp(`^\\s*\\d+(\\s*[–-]\\s*\\d+)?\\s*${u}(\\s*на сторону)?\\s*$`).test(s);
+  if (/мин/.test(s)) return 'Минуты';
+  if (/сек/.test(s) || only('с')) return 'Секунды';
+  if (/метр/.test(s) || only('м')) return 'Метры';
+  if (/шаг/.test(s)) return 'Шаги';
+  return 'Повторы';
+}
+
 export function roundHalf(x) { return Math.round(x * 2) / 2; }
 
 // План на неделю: вес на эту неделю мезоцикла и поправка на разгрузку.

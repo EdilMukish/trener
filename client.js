@@ -1,7 +1,7 @@
 // Страница клиента: неделя и тренировка на сегодня. Только чтение.
 import {
   WEEKS, isoDate, fmtDay, toDate, weekInfo, mesoOf, wimOf, mesoInfo, weekMeta, planFor, fmtWeight,
-  weekPlan, trainingDays, nextWorkout, addDays, rowsFor, workoutsWithRows, dayName, weekday, weekStart, placeOf, targetReps, weightHint, isPlaceholder, inCycle,
+  weekPlan, trainingDays, nextWorkout, addDays, rowsFor, workoutsWithRows, dayName, weekday, weekStart, placeOf, targetReps, weightHint, isPlaceholder, inCycle, repsUnit,
 } from './logic.js';
 import { demoShare } from './demo.js';
 import { nameEn, nameRu, youtubeSearch } from './names-en.js';
@@ -184,6 +184,20 @@ function weekLane(c, scheme, wi) {
     h('div', { class: 'lane__lbl' }, h('span', { text: 'Неделя 1' }), h('span', { text: 'Пунктир: разгрузка' }), h('span', { text: '12' })));
 }
 
+// Названия тренировок без кодов «T1» и без жаргона в разминке: клиент их не знает.
+const woName = (w) => `Тренировка ${String(w).replace(/^T/, '')}`;
+const plain = (t) => String(t || '').replace('в положении квадропед', 'на четвереньках').replace('Прокатка роллом', 'Прокатка массажным роликом')
+  .replace('по триггерам', 'по болезненным точкам').replace(' (Monster Walks)', '');
+
+// Ссылка тренеру с готовым текстом: Telegram по @имени, иначе WhatsApp.
+function trainerLink(text) {
+  const contact = String(S.data.trainer || '').trim();
+  const msg = encodeURIComponent(text);
+  const tg = contact.startsWith('@');
+  const href = tg ? `https://t.me/${encodeURIComponent(contact.slice(1))}?text=${msg}` : `https://wa.me/${contact.replace(/\D/g, '').replace(/^8(?=\d{10}$)/, '7')}?text=${msg}`;
+  return h('a', { class: 'btn btn--small ask', href, target: '_blank', rel: 'noopener', text: 'Написать тренеру', 'aria-label': `Написать тренеру в ${tg ? 'Telegram' : 'WhatsApp'}` });
+}
+
 // Поля для своей записи результатов (дома и удалённо).
 function logFields(r, p, logWeek, c, scheme) {
   const day = logDay();
@@ -193,23 +207,28 @@ function logFields(r, p, logWeek, c, scheme) {
   const d = S.drafts[r.id] ||= { weight: saved?.weight ?? '', reps: saved?.reps ?? '', rir: saved?.rir ?? '', pain: saved?.pain ?? '', comment: saved?.comment ?? '' };
   S.planWeight[r.id] = p.weight; // тот вес, что клиент видит серым
   const hintEl = h('div', { class: 'hint' });
+  const askEl = h('div', {});
   const upd = () => {
     const unload = weekMeta(c, scheme, logWeek).type === 'Разгрузка';
     const hint = weightHint({ planWeight: p.weight, factWeight: d.weight === '' ? null : d.weight, reps: d.reps, target: targetReps(p.reps), rir: d.rir, pain: d.pain, unload });
     hintEl.className = `hint${hint ? ` hint--${hint.tone}` : ''}`;
     hintEl.textContent = hint?.tone === 'bad' ? 'Боль: остановитесь и напишите тренеру' : (hint?.text || '');
+    askEl.replaceChildren(...(hint?.tone === 'bad' ? [trainerLink(`Здравствуйте! Болит на упражнении «${r.name}», боль ${d.pain} из 10.`)] : []));
   };
+  const missing = S.missing?.day === day && S.missing.ids.has(r.id) ? h('div', { class: 'hint hint--warn', text: 'Не записано' }) : null;
   const box = (key, label, ph) => {
     const isWhole = key === 'rir' || key === 'pain';
     return h('label', {}, h('span', { class: 'prow__lbl', text: label }),
-      h('input', { class: 'input num', inputmode: isWhole ? 'numeric' : 'decimal', value: d[key], placeholder: ph ?? '', 'data-whole': isWhole, onblur: isWhole ? (e) => checkWhole(e.target) : null, oninput: (e) => { clearInvalid(e.target); d[key] = e.target.value.replace(',', '.'); upd(); cKeep(); } }));
+      h('input', { class: 'input num', inputmode: isWhole ? 'numeric' : 'decimal', value: d[key], placeholder: ph ?? '', 'data-whole': isWhole, 'data-one': !isWhole, onblur: (e) => (isWhole ? checkWhole : checkOne)(e.target), oninput: (e) => { clearInvalid(e.target); missing?.remove(); d[key] = e.target.value.replace(',', '.'); upd(); cKeep(); } }));
   };
   upd();
   return h('div', { style: 'margin-top:12px;display:grid;gap:8px' },
     prev ? h('div', { class: 'small muted num', text: `Прошлый раз ${fmtDay(prev.date)}: ${fmtWeight(prev.weight)} × ${prev.reps ?? '—'}, запас ${prev.rir ?? '—'}` }) : null,
-    h('div', { class: 'lrow__inputs' }, box('weight', 'Вес, кг', p.weight ?? ''), box('reps', 'Повторы', targetReps(p.reps) ?? ''), box('rir', 'Запас'), box('pain', 'Боль 0–10')),
+    missing,
+    h('div', { class: 'small muted', text: 'Лучший подход' }),
+    h('div', { class: 'lrow__inputs' }, box('weight', 'Вес, кг', p.weight ?? ''), box('reps', repsUnit(p.reps), targetReps(p.reps) ?? ''), box('rir', 'Запас'), box('pain', 'Боль 0–10')),
     h('label', {}, h('span', { class: 'prow__lbl', text: 'Как прошло, по желанию' }), h('input', { class: 'input', value: d.comment, placeholder: 'Например: легко, колено не болело', oninput: (e) => { d.comment = e.target.value; cKeep(); } })),
-    hintEl);
+    hintEl, askEl);
 }
 
 // «Запас» и «Боль» в базе целые числа: про дробь говорим у поля, а не после отправки.
@@ -230,6 +249,18 @@ function checkWhole(el) {
   return false;
 }
 
+// В поле один подход: «10/10/8» поправляем на месте, а не после отправки.
+function checkOne(el) {
+  clearInvalid(el);
+  const t = el.value.trim().replace(',', '.');
+  if (!t || (Number.isFinite(Number(t)) && Number(t) >= 0 && Number(t) <= 500)) return true;
+  const id = `ferr${++errSeq}`;
+  el.setAttribute('aria-invalid', 'true');
+  el.setAttribute('aria-describedby', id);
+  el.parentElement.append(h('span', { class: 'field__err', id, role: 'alert', text: 'Одно число' }));
+  return false;
+}
+
 // Что-то вписано: повторы, вес, боль или комментарий. Пустую строку не отправляем: она стёрла бы сохранённое.
 const filled = (d) => [d.reps, d.weight, d.pain, d.comment].some((v) => v !== undefined && v !== null && v !== '');
 
@@ -239,10 +270,17 @@ function redraw(message) {
   const btn = root.querySelector('.sticky-save .btn');
   if (!btn) return;
   flash(btn, message, true);
+  if (S.missing) btn.parentElement.querySelector('.flash').className = 'flash hint hint--warn';
   btn.focus({ preventScroll: true });
 }
 
 async function saveLogs(list, logWeek, btn) {
+  const many = [...root.querySelectorAll('input[data-one]')].filter((el) => !checkOne(el));
+  if (many.length) {
+    many[0].scrollIntoView({ block: 'center' });
+    many[0].focus({ preventScroll: true });
+    return flash(btn, 'Впишите одно число: лучший подход');
+  }
   const bad = [...root.querySelectorAll('input[data-whole]')].filter((el) => !checkWhole(el));
   if (bad.length) {
     bad[0].scrollIntoView({ block: 'center' });
@@ -265,13 +303,13 @@ async function saveLogs(list, logWeek, btn) {
       delete S.drafts[d.plan_row_id];
     }
     cKeep();
-    return redraw(`Сохранено: ${rows.length}. В демо результаты не уходят тренеру.`);
+    return redraw(`${savedNote(list, day)} В демо результаты не уходят тренеру.`);
   }
   const label = btn.textContent;
   btn.setAttribute('aria-busy', 'true');
   // меньше 100 мс — без кружка, чтобы не мигало
   const t = setTimeout(() => { btn.disabled = true; btn.classList.add('is-loading'); btn.textContent = 'Сохраняю…'; }, 100);
-  let done = '';
+  let done = false;
   try {
     let r;
     try {
@@ -285,7 +323,7 @@ async function saveLogs(list, logWeek, btn) {
     }
     for (const d of rows) delete S.drafts[d.plan_row_id];
     cKeep();
-    done = `Сохранено: ${data.saved}. Тренер увидит результаты.`;
+    done = true;
   } catch (e) {
     flash(btn, e.message);
   } finally {
@@ -293,7 +331,14 @@ async function saveLogs(list, logWeek, btn) {
     btn.removeAttribute('aria-busy'); btn.disabled = false; btn.classList.remove('is-loading');
     btn.textContent = label;
   }
-  if (done) redraw(done);
+  if (done) redraw(`${savedNote(list, day)} Тренер увидит результаты.`);
+}
+
+// «Сохранено 1 из 4»: неполная запись не должна выглядеть полной.
+function savedNote(list, day) {
+  const ids = new Set(list.filter((r) => !(S.data.logs || []).some((l) => l.plan_row_id === r.id && l.date === day)).map((r) => r.id));
+  S.missing = ids.size ? { day, ids } : null;
+  return ids.size ? `Сохранено ${list.length - ids.size} из ${list.length}.` : 'Тренировка записана целиком.';
 }
 
 function flash(btn, text, ok = false) {
@@ -327,8 +372,8 @@ function exerciseCard(r, week, c, scheme, logWeek) {
 }
 
 function wuList(items) {
-  return items.map((w) => h('div', { class: 'wu' }, h('span', {}, h('b', { text: w.name })), h('span', { class: 'muted num', text: w.dose || '' }),
-    w.note ? h('span', { class: 'wu__note', text: [w.phase, w.note].filter(Boolean).join(' · ') }) : null));
+  return items.map((w) => h('div', { class: 'wu' }, h('span', {}, h('b', { text: plain(w.name) })), h('span', { class: 'muted num', text: w.dose || '' }),
+    w.note ? h('span', { class: 'wu__note', text: plain(w.note) }) : null));
 }
 
 // Программа на этот мезоцикл ещё не составлена.
@@ -353,15 +398,16 @@ function viewToday(c, scheme, rows, warmups, now) {
   const list = rowsFor(rows, meso, workout);
 
   let head;
-  if (past) head = `${dayName(weekday(day))} ${fmtDay(day)}, ${workout}`;
-  else if (S.pick && S.pick !== tp.item?.workout) head = `Тренировка ${workout}`;
-  else if (tp.item && tp.isToday) head = `Сегодня, ${workout}`;
-  else if (tp.item) head = `Сегодня отдых. Следующая: ${dayName(weekday(tp.item.date))} ${fmtDay(tp.item.date)}, ${workout}`;
-  else head = `Тренировка ${workout}`;
+  if (past) head = `${dayName(weekday(day))} ${fmtDay(day)}, ${woName(workout).toLowerCase()}`;
+  else if (S.pick && S.pick !== tp.item?.workout) head = woName(workout);
+  else if (tp.item && tp.isToday) head = `Сегодня, ${woName(workout).toLowerCase()}`;
+  else if (tp.item) head = `Сегодня отдых. Следующая: ${dayName(weekday(tp.item.date))} ${fmtDay(tp.item.date)}, ${woName(workout).toLowerCase()}`;
+  else head = woName(workout);
 
   return h('div', {},
     h('div', { class: 'row', style: 'margin-bottom:8px' },
-      h('div', { class: 'seg' }, wos.map((w) => h('button', { class: w === workout ? 'is-active' : '', text: w, onclick: () => { S.pick = w; render(); } })))),
+      h('span', { class: 'muted small', text: 'Тренировка' }),
+      h('div', { class: 'seg' }, wos.map((w) => h('button', { class: w === workout ? 'is-active' : '', text: w.replace(/^T/, ''), 'aria-label': woName(w), 'aria-pressed': String(w === workout), onclick: () => { S.pick = w; render(); } })))),
     h('h2', { class: 'h2', style: 'margin:8px 0 8px;text-transform:none', text: head }),
     h('div', { class: 'row', style: 'margin-bottom:8px' },
       chip(placeOf(c, meso, workout)),
@@ -369,9 +415,12 @@ function viewToday(c, scheme, rows, warmups, now) {
       meta.type === 'Разгрузка' ? chip('Разгрузочная неделя: вес легче', 'info') : null),
     meta.comment ? h('div', { class: 'note-box' }, h('div', { class: 'small muted', text: 'Комментарий тренера' }), meta.comment) : null,
     h('p', { class: 'muted small', text: `Заканчивайте подход, когда в запасе остаётся ${info.rir || '2–3'} повт. Сеты чередуйте: A1–A2, затем B1–B2, затем C1–C2. Если появилась боль, остановитесь и напишите тренеру.` }),
-    warmups.some((w) => w.kind === 'warmup') ? h('div', {}, h('h3', { class: 'h2', style: 'margin:16px 0 4px', text: 'Разминка' }), wuList(warmups.filter((w) => w.kind === 'warmup'))) : null,
+    trainerLink('Здравствуйте! Во время тренировки появилась боль.'),
+    warmups.some((w) => w.kind === 'warmup') ? h('details', { class: 'wu-box', open: S.wuOpen || null, ontoggle: (e) => { S.wuOpen = e.target.open; } },
+      h('summary', {}, h('span', { class: 'h2', text: 'Разминка' }), h('span', { class: 'muted small', text: `${warmups.filter((w) => w.kind === 'warmup').length} упр.` })),
+      wuList(warmups.filter((w) => w.kind === 'warmup'))) : null,
     h('h3', { class: 'h2', style: 'margin:24px 0 8px', text: 'Основная часть' }),
-    c.self_log ? h('p', { class: 'muted small', text: 'После каждого упражнения впишите вес, повторы и запас (сколько ещё повторов смогли бы сделать). Внизу нажмите «Сохранить тренировку».' }) : null,
+    c.self_log ? h('p', { class: 'muted small', text: 'После каждого упражнения впишите лучший подход: вес, повторы и запас (сколько ещё повторов смогли бы сделать). Внизу нажмите «Сохранить тренировку».' }) : null,
     c.self_log ? dateField(c, now) : null,
     list.map((r) => exerciseCard(r, week, c, scheme, c.self_log ? logWeek : null)),
     c.self_log && list.length ? h('div', { class: 'sticky-save', style: 'flex-direction:column;align-items:stretch;gap:8px' },
@@ -407,7 +456,7 @@ function viewWeek(c, scheme, rows, now) {
       const isToday = d.date && isoDate(d.date) === t;
       return h('details', { class: `day${isToday ? ' is-today' : ''}`, open: isToday || null },
         h('summary', { class: 'day__head' },
-          h('span', { class: 'day__title', text: `${d.date ? `${dayName(weekday(d.date))} ${fmtDay(d.date)} · ` : ''}${d.workout}` }),
+          h('span', { class: 'day__title', text: `${d.date ? `${dayName(weekday(d.date))} ${fmtDay(d.date)}, ${woName(d.workout).toLowerCase()}` : woName(d.workout)}` }),
           d.done ? chip('Выполнена', 'good') : h('span', { class: 'muted small', text: `${placeOf(c, meso, d.workout)} · ${list.length} упр.` })),
         h('div', { style: 'margin-top:8px' }, list.map((r) => {
           const p = planFor(r, week, c, scheme);

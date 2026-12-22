@@ -17,6 +17,7 @@
    - `SUPABASE_URL` — Project URL
    - `SUPABASE_SECRET_KEY` — Secret key
    - `APP_PASSWORD` — пароль для входа тренера
+   - `TRAINER_CONTACT` — по желанию: твой телефон (для WhatsApp) или `@имя` (для Telegram). На него ведёт кнопка «Написать тренеру» у клиента
 3. **Deploy**. Через минуту будет ссылка вида `trener-xxx.vercel.app`.
 
 ## 3. На экран телефона
