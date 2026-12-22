@@ -80,6 +80,7 @@ export default async function handler(req, res) {
       sb('warmups?select=kind,phase,name,dose,note,ord&order=ord.asc'),
       sb(`logs?client_id=eq.${c.id}&date=gte.${isoDaysAgo(60)}&select=*&order=date.desc`),
     ]);
+    const contact = await sb('settings?select=contact').then((r) => r[0]?.contact, () => null); // не задан или таблицы ещё нет
     const exIds = [...new Set(rows.map((r) => r.exercise_id).filter(Boolean))];
     const ex = exIds.length ? await sb(`exercises?id=in.(${exIds.join(',')})&select=id,video`) : [];
     const video = Object.fromEntries(ex.filter((e) => e.video).map((e) => [e.id, e.video]));
@@ -90,7 +91,7 @@ export default async function handler(req, res) {
       rows: rows.map(({ exercise_id, ...r }) => ({ ...r, video: video[exercise_id] || null })),
       warmups,
       // Телефон или @имя тренера для кнопки «Написать тренеру». Не задано — клиент сам выберет чат.
-      trainer: String(process.env.TRAINER_CONTACT || '').trim(),
+      trainer: String(contact || process.env.TRAINER_CONTACT || '').trim(),
       logs: logs.map(only(LOG_FIELDS)),
     });
   } catch (e) {

@@ -4,12 +4,12 @@ import {
   isoDate, fmtDay, toDate, addDays, weekInfo, mesoOf, wimOf, weekStart, mesoInfo, weekMeta,
   planFor, fmtPlan, fmtWeight, targetReps, weightHint, fmsResult, activeFlags, rowWarnings, parqStatus,
   placeOk, equipOf, equipList, MUSCLES, musclesOf, exMatch, exerciseTrends, attendance, clientStatus, shortName, rowsFor, workoutsWithRows, daysBetween,
-  PICK_NAME, isPlaceholder, isUnload, nextWorkout, trainingDays, weekday, dayName, inCycle, nextCycle, repsUnit,
+  PICK_NAME, isPlaceholder, isUnload, nextWorkout, trainingDays, weekday, dayName, inCycle, nextCycle, repsUnit, trainerContact,
 } from './logic.js';
 import { demoApi } from './demo.js';
 import { nameEn, nameRu, youtubeSearch } from './names-en.js';
 
-const APP_VERSION = 'v43'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v44'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -854,7 +854,26 @@ function viewHome() {
     h('div', { class: 'seg', style: 'margin-bottom:8px' }, [['', 'Все'], ...CLIENT_FORMATS.map((f) => [f.id, f.label])].map(([id, t]) =>
       h('button', { class: S.fmt === id ? 'is-active' : '', text: ((n) => `${t}${id && n ? ` · ${n}` : ''}`)(clients.filter((c) => formatOf(c).id === id).length), onclick: () => { S.fmt = id; S.page = 1; render(); } }))),
     h('div', { id: 'list' }, list),
+    S.showArchived ? null : contactBox(),
   ];
+}
+
+// Куда ведёт кнопка «Написать тренеру» у клиента. Хранится в базе: другой тренер впишет свой.
+function contactBox() {
+  const box = (...kids) => h('div', { class: 'meso-box contact-box' }, kids);
+  if (!S.data.settings) return box(h('p', { class: 'muted small', style: 'margin:0', text: 'Чтобы указать свой контакт для клиентов, выполни файл schema.sql в Supabase → SQL Editor ещё раз.' }));
+  const check = (v) => (trainerContact(v) === null ? 'Впиши телефон или @имя в Telegram' : '');
+  const el = guard(h('input', { class: 'input', autocomplete: 'off', value: S.data.settings.contact, placeholder: '+7 701 123 45 67 или @имя', onchange: async (e) => {
+    const contact = trainerContact(e.target.value);
+    if (contact === null) return;
+    try {
+      S.data.settings = (await api('settings', { contact })).settings;
+      e.target.value = contact;
+      flashSaved();
+    } catch (err) { showError(err); }
+  } }), check);
+  return box(field('Твой контакт для клиентов', el),
+    h('p', { class: 'muted small', style: 'margin:0', text: 'На него ведёт кнопка «Написать тренеру» на странице клиента. Его увидят все, у кого есть ссылка клиента.' }));
 }
 
 function rerenderList() {

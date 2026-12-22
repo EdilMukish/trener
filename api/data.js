@@ -1,5 +1,6 @@
 // POST /api/data — всё, что делает тренер. Вход по паролю (заголовок x-app-password).
 import { send, fail, checkPassword, readBody, sb, sbAll, ensureSeed, token, HttpError } from './_lib.js';
+import { trainerContact } from '../logic.js';
 
 // Какие поля можно менять в каждой таблице.
 const TABLES = {
@@ -44,7 +45,9 @@ export default async function handler(req, res) {
         sbAll('logs?select=*&order=date.desc,id.asc'),
         sbAll('measurements?select=*&order=date.asc,id.asc'),
       ]);
-      return send(res, 200, { clients, schemes, exercises, warmups, plan_rows, logs, measurements });
+      // Таблицы настроек нет, пока не выполнен новый schema.sql: кабинет должен открываться и так.
+      const settings = await sb('settings?select=contact').then((r) => ({ contact: r[0]?.contact || '' }), (e) => { if (/нет таблиц/.test(e.message)) return null; throw e; });
+      return send(res, 200, { clients, schemes, exercises, warmups, plan_rows, logs, measurements, settings });
     }
 
     if (op === 'save') {
@@ -99,6 +102,13 @@ export default async function handler(req, res) {
       if (!Number.isInteger(body.cycle)) throw new HttpError(400, 'Не хватает данных');
       await sb('rpc/undo_cycle', { method: 'POST', body: JSON.stringify({ p_client: idOf(body.client_id), p_cycle: body.cycle }) });
       return send(res, 200, { ok: true });
+    }
+
+    if (op === 'settings') {
+      const contact = trainerContact(body.contact);
+      if (contact === null) throw new HttpError(400, 'Впиши телефон или @имя в Telegram');
+      await sb('settings?on_conflict=id', { method: 'POST', body: JSON.stringify({ id: 1, contact: contact || null }), headers: { Prefer: 'return=representation,resolution=merge-duplicates' } });
+      return send(res, 200, { settings: { contact } });
     }
 
     // Ссылка для клиента: создать или выпустить новую (старая перестанет работать).

@@ -117,6 +117,14 @@ export function repsUnit(reps) {
   return 'Повторы';
 }
 
+// Контакт тренера: телефон или @имя в Telegram. '' — не задан, null — не похоже ни на то, ни на другое.
+export function trainerContact(raw) {
+  const s = String(raw ?? '').trim().replace(/^(https?:\/\/)?t\.me\//i, '@');
+  if (!s) return '';
+  if (/^@[A-Za-z0-9_]{4,32}$/.test(s)) return s;
+  return /^\+?[\d\s()-]+$/.test(s) && /^\d{10,15}$/.test(s.replace(/\D/g, '')) ? s : null;
+}
+
 export function roundHalf(x) { return Math.round(x * 2) / 2; }
 
 // План на неделю: вес на эту неделю мезоцикла и поправка на разгрузку.

@@ -636,3 +636,4 @@ a.back { text-decoration: none; }
 .wu-box > summary { list-style: none; }
 .ask { min-height: 44px; text-decoration: none; justify-self: start; align-self: flex-start; }
 .ex-card a.ask { color: var(--ink); }
+.contact-box { display: grid; gap: 8px; margin-top: 24px; max-width: 540px; }

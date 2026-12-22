@@ -110,7 +110,7 @@ export async function demoData() {
   ];
   const measurements = [0, 10, 20].map((k, i) => ({ id: demoId('m'), client_id: d.id, date: isoDate(plusDays(demoMonday(3), k)), weight: 92 - i * 1.4, waist: 101 - i * 1.5, hips: null, chest: null }));
   logs.sort((x, y) => y.date.localeCompare(x.date));
-  return { clients, schemes, exercises, warmups, plan_rows: [...rowsA, ...rowsD, ...rowsM], logs, measurements };
+  return { clients, schemes, exercises, warmups, plan_rows: [...rowsA, ...rowsD, ...rowsM], logs, measurements, settings: { contact: '' } };
 }
 
 // Те же ответы, что даёт /api/data, только в памяти.
@@ -150,6 +150,7 @@ export function demoApi(getData) {
       return { row: { ...(old || {}), ...p.row, cycle, id: old?.id || demoId('l') } };
     }
     if (op === 'delete') return { ok: true };
+    if (op === 'settings') return { settings: { contact: p.contact } };
     if (op === 'share') return { row: { ...data.clients.find((c) => c.id === p.client_id), share_token: 'demo' } };
     throw new Error('Неизвестная операция');
   };

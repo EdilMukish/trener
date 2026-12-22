@@ -122,6 +122,12 @@ alter table public.clients add column if not exists format text not null default
 alter table public.clients add column if not exists equipment text;
 alter table public.logs add column if not exists by_client boolean not null default false;
 alter table public.clients add column if not exists med_clearance date;
+-- Настройки тренера, одна строка: контакт для кнопки «Написать тренеру» у клиента.
+create table if not exists public.settings (
+  id      int primary key default 1 check (id = 1),
+  contact text
+);
+
 -- Тренировочные циклы: после 12 недель программа уходит в архив, начинается новая.
 alter table public.clients add column if not exists cycle int not null default 1;
 alter table public.logs add column if not exists cycle int not null default 1;
@@ -207,7 +213,8 @@ alter table public.plan_rows    enable row level security;
 alter table public.logs         enable row level security;
 alter table public.measurements enable row level security;
 alter table public.cycles       enable row level security;
+alter table public.settings     enable row level security;
 
 grant usage on schema public to service_role;
 grant all on table public.exercises, public.schemes, public.warmups, public.clients,
-  public.plan_rows, public.logs, public.measurements, public.cycles to service_role;
+  public.plan_rows, public.logs, public.measurements, public.cycles, public.settings to service_role;
