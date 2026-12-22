@@ -1,7 +1,7 @@
 // Страница клиента: неделя и тренировка на сегодня. Только чтение.
 import {
   WEEKS, isoDate, fmtDay, toDate, weekInfo, mesoOf, wimOf, mesoInfo, weekMeta, planFor, fmtWeight,
-  weekPlan, trainingDays, nextWorkout, addDays, rowsFor, workoutsWithRows, dayName, weekday, weekStart, placeOf, targetReps, weightHint, isPlaceholder,
+  weekPlan, trainingDays, nextWorkout, addDays, rowsFor, workoutsWithRows, dayName, weekday, weekStart, placeOf, targetReps, weightHint, isPlaceholder, inCycle,
 } from './logic.js';
 import { demoShare } from './demo.js';
 import { nameEn, nameRu, youtubeSearch } from './names-en.js';
@@ -59,7 +59,7 @@ function fail(msg) {
 function todayPlan(c, scheme, rows, now) {
   const wi = weekInfo(c.start_date, now);
   if (!wi.started || wi.finished) return { wi, item: null };
-  const logs = S.data.logs || [];
+  const logs = curLogs();
   const t = isoDate(now);
   const plan = weekPlan(c, scheme, rows, wi.week, logs, now);
   const here = (x) => x.date && isoDate(x.date) === t;
@@ -114,6 +114,8 @@ function dateField(c, now) {
         return h('option', { value: iso, selected: iso === logDay() }, iso === today ? `Сегодня, ${name}` : name);
       })));
 }
+// Неделя и очередь тренировок считаются по текущему циклу, «Прошлый раз» видит и прошлый.
+const curLogs = () => (S.data.logs || []).filter(inCycle(S.data.client));
 const cKey = () => `trainee.cdraft.${token}.${logDay()}`;
 const cKeep = () => draftPut(cKey(), S.drafts);
 
@@ -259,7 +261,7 @@ async function saveLogs(list, logWeek, btn) {
     for (const d of rows) {
       const row = list.find((r) => r.id === d.plan_row_id);
       S.data.logs = S.data.logs.filter((x) => !(x.plan_row_id === d.plan_row_id && x.date === day));
-      S.data.logs.unshift({ ...d, name: row.name, workout: row.workout, date: day, week: logWeek });
+      S.data.logs.unshift({ ...d, name: row.name, workout: row.workout, date: day, week: logWeek, cycle: S.data.client.cycle });
       delete S.drafts[d.plan_row_id];
     }
     cKeep();
@@ -343,8 +345,8 @@ function viewToday(c, scheme, rows, warmups, now) {
   const wos = workoutsWithRows(rows, meso);
   // Нового блока ещё нет, а за прошлые дни прошлой недели отметить всё равно можно.
   if (!wos.length) return h('div', {}, c.self_log ? dateField(c, now) : null, preparing());
-  const queued = past ? nextWorkout(rows, S.data.logs || [], meso, day) : tp.item?.workout;
-  let workout = S.pick || queued || nextWorkout(rows, S.data.logs || [], meso);
+  const queued = past ? nextWorkout(rows, curLogs(), meso, day) : tp.item?.workout;
+  let workout = S.pick || queued || nextWorkout(rows, curLogs(), meso);
   if (!wos.includes(workout)) workout = wos[0];
   const meta = weekMeta(c, scheme, week);
   const info = mesoInfo(c, scheme, meso);
@@ -385,7 +387,7 @@ function viewWeek(c, scheme, rows, now) {
   const meta = weekMeta(c, scheme, week);
   const info = mesoInfo(c, scheme, meso);
   const t = isoDate(now);
-  const days = weekPlan(c, scheme, rows, week, S.data.logs || [], now);
+  const days = weekPlan(c, scheme, rows, week, curLogs(), now);
   // «Открыть тренировку» ведёт на вкладку «Сегодня»: пока на текущий мезоцикл программы нет, открывать там нечего.
   const canOpen = workoutsWithRows(rows, mesoOf(wi.week)).length > 0;
   return h('div', {},

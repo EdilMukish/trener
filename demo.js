@@ -92,7 +92,7 @@ function demoHistory(c, scheme, rows, weeksDone, opts = {}) {
 export async function demoData() {
   const { exercises, schemes, warmups } = await demoSeeds();
   const scheme = schemes[0];
-  const base = { sex: null, age: null, height: null, weight: null, level: 'Новичок', contact: null, notes: null, archived: false, parq: [], consent_date: null, med_clearance: null, fms: {}, manual_flags: [], meso: [], weeks: [], places: {}, unload_factor: 0.9, unload_minus_sets: 1, equipment: null, share_token: null };
+  const base = { cycle: 1, sex: null, age: null, height: null, weight: null, level: 'Новичок', contact: null, notes: null, archived: false, parq: [], consent_date: null, med_clearance: null, fms: {}, manual_flags: [], meso: [], weeks: [], places: {}, unload_factor: 0.9, unload_minus_sets: 1, equipment: null, share_token: null };
   const clients = [
     { ...base, id: demoId('c'), name: 'Айгерим Сапарова', age: 29, sex: 'Ж', goal: 'Сила и осанка', format: 'gym', scheme_id: scheme.id, start_date: isoDate(demoMonday(4)), share_token: 'demo' },
     { ...base, id: demoId('c'), name: 'Данияр Ахметов', age: 34, sex: 'М', goal: 'Минус 6 кг к лету', format: 'home', equipment: 'Гантели 2×12 кг, резинки', scheme_id: scheme.id, start_date: isoDate(demoMonday(3)), fms: { 4: { l: 1, r: 2, pain: true } } },
@@ -125,9 +125,29 @@ export function demoApi(getData) {
     if (op === 'load') return demoData();
     if (op === 'save') return { row: merge(p.table, p.row) };
     if (op === 'saveMany') return { rows: p.rows.map((r) => merge(p.table, r)) };
+    if (op === 'cycleStart') {
+      const c = data.clients.find((x) => x.id === p.client_id);
+      const old = data.plan_rows.filter((r) => r.client_id === c.id);
+      const links = data.logs.filter((l) => l.client_id === c.id && l.plan_row_id).map((l) => [l.id, l.plan_row_id]);
+      (data.cycles ||= []).push({ client_id: c.id, n: c.cycle, client: { ...c }, rows: old, links });
+      for (const l of data.logs) if (l.client_id === c.id) { l.cycle ||= c.cycle; l.plan_row_id = null; }
+      data.plan_rows = [...data.plan_rows.filter((r) => r.client_id !== c.id), ...p.rows.map((r) => ({ ...r, id: demoId('p'), client_id: c.id, meso: 1 }))];
+      Object.assign(c, { cycle: c.cycle + 1, start_date: p.start, meso: p.meso, places: p.places, weeks: [] });
+      return { ok: true };
+    }
+    if (op === 'cycleUndo') {
+      const c = data.clients.find((x) => x.id === p.client_id);
+      const i = data.cycles.findIndex((x) => x.client_id === c.id && x.n === c.cycle - 1);
+      const [was] = data.cycles.splice(i, 1);
+      data.plan_rows = [...data.plan_rows.filter((r) => r.client_id !== c.id), ...was.rows];
+      for (const [id, row] of was.links) { const l = data.logs.find((x) => x.id === id); if (l) l.plan_row_id = row; }
+      Object.assign(c, was.client);
+      return { ok: true };
+    }
     if (op === 'log') {
       const old = data.logs.find((l) => l.plan_row_id === p.row.plan_row_id && l.date === p.row.date);
-      return { row: { ...(old || {}), ...p.row, id: old?.id || demoId('l') } };
+      const cycle = old?.cycle || data.clients.find((c) => c.id === p.row.client_id)?.cycle || 1;
+      return { row: { ...(old || {}), ...p.row, cycle, id: old?.id || demoId('l') } };
     }
     if (op === 'delete') return { ok: true };
     if (op === 'share') return { row: { ...data.clients.find((c) => c.id === p.client_id), share_token: 'demo' } };

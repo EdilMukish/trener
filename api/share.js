@@ -5,12 +5,16 @@ import { send, fail, sb, readBody, HttpError } from './_lib.js';
 
 const UUID = /^[0-9a-f-]{36}$/i;
 const SELF = ['home', 'remote'];
+// Что из карточки нужно странице клиента: анкета и здоровье наружу не уходят.
+const CLIENT_FIELDS = ['id', 'name', 'format', 'equipment', 'start_date', 'scheme_id', 'meso', 'weeks', 'places', 'unload_factor', 'unload_minus_sets', 'cycle'];
+const LOG_FIELDS = ['plan_row_id', 'name', 'date', 'week', 'workout', 'weight', 'reps', 'rir', 'pain', 'comment', 'cycle'];
+const only = (fields) => (row) => Object.fromEntries(fields.filter((k) => k in row).map((k) => [k, row[k]]));
 
 async function clientByToken(k) {
   if (!/^[A-Za-z0-9_-]{16,64}$/.test(k)) throw new HttpError(404, 'Ссылка не найдена или больше не работает. Попросите у тренера новую.');
-  const found = await sb(`clients?share_token=eq.${k}&archived=is.false&select=id,name,format,equipment,start_date,scheme_id,meso,weeks,places,unload_factor,unload_minus_sets`);
+  const found = await sb(`clients?share_token=eq.${k}&archived=is.false&select=*`);
   if (!found[0]) throw new HttpError(404, 'Ссылка не найдена или больше не работает. Попросите у тренера новую.');
-  return found[0];
+  return only(CLIENT_FIELDS)(found[0]);
 }
 
 function isoDaysAgo(n) {
@@ -66,7 +70,7 @@ export default async function handler(req, res) {
         const saved = await sb('logs?on_conflict=plan_row_id,date', { method: 'POST', body: JSON.stringify(data), headers: { Prefer: 'return=representation,resolution=merge-duplicates' } });
         out.push(saved[0]);
       }
-      return send(res, 200, { saved: out.length, logs: out.map(({ plan_row_id, name, date: d, week: w, workout, weight, reps, rir, pain, comment }) => ({ plan_row_id, name, date: d, week: w, workout, weight, reps, rir, pain, comment })) });
+      return send(res, 200, { saved: out.length, logs: out.map(only(LOG_FIELDS)) });
     }
 
     const c = await clientByToken(String(url.searchParams.get('k') || ''));
@@ -74,7 +78,7 @@ export default async function handler(req, res) {
       c.scheme_id ? sb(`schemes?id=eq.${c.scheme_id}&select=meso,unload_weeks`) : [],
       sb(`plan_rows?client_id=eq.${c.id}&select=id,meso,workout,block,ord,exercise_id,name,sets,reps,tempo,rest,loads,note&order=ord.asc`),
       sb('warmups?select=kind,phase,name,dose,note,ord&order=ord.asc'),
-      sb(`logs?client_id=eq.${c.id}&date=gte.${isoDaysAgo(60)}&select=plan_row_id,name,date,week,workout,weight,reps,rir,pain,comment&order=date.desc`),
+      sb(`logs?client_id=eq.${c.id}&date=gte.${isoDaysAgo(60)}&select=*&order=date.desc`),
     ]);
     const exIds = [...new Set(rows.map((r) => r.exercise_id).filter(Boolean))];
     const ex = exIds.length ? await sb(`exercises?id=in.(${exIds.join(',')})&select=id,video`) : [];
@@ -85,7 +89,7 @@ export default async function handler(req, res) {
       scheme: schemes[0] || null,
       rows: rows.map(({ exercise_id, ...r }) => ({ ...r, video: video[exercise_id] || null })),
       warmups,
-      logs,
+      logs: logs.map(only(LOG_FIELDS)),
     });
   } catch (e) {
     fail(res, e);

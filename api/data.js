@@ -87,6 +87,20 @@ export default async function handler(req, res) {
       return send(res, 200, { ok: true });
     }
 
+    // Новый цикл и возврат прошлого: всё делает функция в базе, одной операцией.
+    if (op === 'cycleStart') {
+      const { start, from, meso, places, rows } = body;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(start || ''))) throw new HttpError(400, 'Укажи дату старта');
+      if (!Number.isInteger(from) || !Array.isArray(rows) || !rows.length || rows.length > 200 || !Array.isArray(meso)) throw new HttpError(400, 'Не хватает данных для нового цикла');
+      await sb('rpc/start_cycle', { method: 'POST', body: JSON.stringify({ p_client: idOf(body.client_id), p_from: from, p_start: start, p_meso: meso, p_places: places || {}, p_rows: rows.map((r) => pick('plan_rows', r)) }) });
+      return send(res, 200, { ok: true });
+    }
+    if (op === 'cycleUndo') {
+      if (!Number.isInteger(body.cycle)) throw new HttpError(400, 'Не хватает данных');
+      await sb('rpc/undo_cycle', { method: 'POST', body: JSON.stringify({ p_client: idOf(body.client_id), p_cycle: body.cycle }) });
+      return send(res, 200, { ok: true });
+    }
+
     // Ссылка для клиента: создать или выпустить новую (старая перестанет работать).
     if (op === 'share') {
       const out = await sb(`clients?id=eq.${idOf(body.client_id)}`, { method: 'PATCH', body: JSON.stringify({ share_token: token() }) });

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 
-export const VERSION = 'v41'; // менять вместе с APP_VERSION в app.js
+export const VERSION = 'v42'; // менять вместе с APP_VERSION в app.js
 
 export function send(res, status, data) {
   res.statusCode = status;
@@ -70,7 +70,7 @@ export async function sb(path, init = {}) {
   if (!r.ok) {
     const u = new URL(url);
     let msg = text;
-    try { const j = JSON.parse(text); msg = j.message || text; if (j.code === 'PGRST204') msg = 'В базе нет нового поля. Выполни файл schema.sql в Supabase → SQL Editor ещё раз.'; if (j.code === '42P01' || j.code === 'PGRST205') msg = 'В Supabase нет таблиц. Выполни schema.sql в SQL Editor.'; } catch { /* текст как есть */ }
+    try { const j = JSON.parse(text); msg = j.message || text; if (j.code === 'PGRST204') msg = 'В базе нет нового поля. Выполни файл schema.sql в Supabase → SQL Editor ещё раз.'; if (j.code === '42P01' || j.code === 'PGRST205') msg = 'В Supabase нет таблиц. Выполни schema.sql в SQL Editor.'; if (j.code === 'PGRST202') msg = 'В базе нет новой функции. Выполни файл schema.sql в Supabase → SQL Editor ещё раз.'; if (j.code === 'P0001') throw new HttpError(409, j.message); } catch (e) { if (e instanceof HttpError) throw e; /* иначе текст как есть */ }
     throw new HttpError(502, `Supabase ${r.status} (${u.pathname}): ${msg}`);
   }
   return text ? JSON.parse(text) : null;

@@ -621,3 +621,8 @@ a.back { text-decoration: none; }
   .sess > summary::after { grid-column: 3; grid-row: 1; }
 }
 @media (prefers-reduced-motion: reduce) { .sess > summary::after { transition: none; } }
+
+/* Новый цикл: что переносится */
+.cyc__head { display: block; margin: 16px 0 4px; }
+.cyc { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; font-size: 14px; }
+.cyc .num { flex: none; text-align: right; }

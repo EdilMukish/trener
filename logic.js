@@ -67,6 +67,9 @@ export function parseDays(str) {
 }
 
 // Неделя программы по дате старта: 0 — ещё не началась, 13 — закончилась.
+// Записи текущего цикла. Старые остаются в журнале, но неделю, очередь и прогресс не считают.
+export const inCycle = (client) => (l) => (l.cycle || 1) === (client?.cycle || 1);
+
 export function weekInfo(startDate, today = new Date()) {
   const start = toDate(startDate);
   if (!start) return { week: 0, meso: 0, wim: 0, started: false, finished: false };
@@ -282,9 +285,10 @@ export function exerciseTrends(logs, isDeload = () => false) {
 // Посещаемость: план из схемы, факт — сколько разных тренировок отмечено за неделю.
 export function attendance(client, scheme, logs, upToWeek = WEEKS) {
   const out = [];
+  const own = logs.filter(inCycle(client));
   for (let w = 1; w <= Math.min(WEEKS, upToWeek); w++) {
     const plan = Number(mesoInfo(client, scheme, mesoOf(w)).per_week) || 0;
-    const fact = new Set(logs.filter((l) => l.week === w).map((l) => l.workout)).size;
+    const fact = new Set(own.filter((l) => l.week === w).map((l) => l.workout)).size;
     out.push({ week: w, plan, fact });
   }
   return out;
@@ -299,7 +303,7 @@ export function clientStatus(client, scheme, logs, today = new Date(), rows = nu
   const lastDate = mine.reduce((m, l) => (!m || l.date > m ? l.date : m), null);
   const daysSince = lastDate ? daysBetween(lastDate, today) : null;
   const recentPain = mine.filter((l) => Number(l.pain) >= 4 && daysBetween(l.date, today) <= 14);
-  const trends = exerciseTrends(mine, (w) => isUnload(client, scheme, w));
+  const trends = exerciseTrends(mine.filter(inCycle(client)), (w) => isUnload(client, scheme, w));
   const regress = trends.filter((t) => t.regress);
   const up = trends.filter((t) => t.trend === 'up').length;
   const down = trends.filter((t) => t.trend === 'down').length;
@@ -308,7 +312,7 @@ export function clientStatus(client, scheme, logs, today = new Date(), rows = nu
   if (!wi.finished && parqStatus(client.parq, client.med_clearance).tone === 'bad') alerts.push({ tone: 'bad', kind: 'parq', text: 'PAR-Q: нужен допуск врача' });
   // Программа есть, но не на текущий мезоцикл: клиенту нечего выполнять, пока блока нет.
   if (built?.size && wi.started && !wi.finished && !built.has(wi.meso)) alerts.push({ tone: 'bad', text: `Нет программы на мезоцикл ${wi.meso}` });
-  if (wi.started && !wi.finished && (daysSince === null ? daysBetween(client.start_date, today) >= 5 : daysSince >= 5)) {
+  if (wi.started && !wi.finished && (daysSince === null ? daysBetween(client.start_date, today) >= 5 : Math.min(daysSince, daysBetween(client.start_date, today)) >= 5)) {
     const self = selfLogs(client);
     alerts.push({ tone: 'warn', text: daysSince === null ? (self ? 'Пока нет отметок о тренировках' : 'Тренировок ещё не было') : (self ? `Нет отметок о тренировках ${daysSince} дн.` : `Нет тренировок ${daysSince} дн.`) });
   }
@@ -443,4 +447,40 @@ export function musclesOf(ex) {
 export function exMatch(ex, { pattern = '', place = '', equip = '', muscle = '' } = {}) {
   return (!pattern || ex.pattern === pattern) && (!place || placeOk(ex, place))
     && (!equip || equipOf(ex).includes(equip)) && (!muscle || musclesOf(ex).includes(muscle));
+}
+
+// ---------- Новый цикл ----------
+// Вес, с которым клиент реально закончил: последняя запись не в разгрузку, иначе последний вес из плана.
+function workingWeight(row, client, scheme, logs) {
+  const has = (v) => v !== null && v !== undefined && v !== '';
+  const done = logs.filter((l) => l.plan_row_id === row.id && has(l.weight) && !isUnload(client, scheme, l.week))
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)))[0];
+  if (done) return Number(done.weight);
+  const loads = row.loads || [];
+  const planned = [3, 2, 1, 0].filter((i) => has(loads[i]));
+  const normal = planned.find((i) => !isUnload(client, scheme, (row.meso - 1) * MESO_WEEKS + i + 1));
+  const i = normal ?? planned[0];
+  return i === undefined ? null : Number(loads[i]);
+}
+
+// Что перейдёт в новый цикл: последний составленный мезоцикл становится первым.
+export function nextCycle(client, scheme, rows, logs) {
+  const from = [3, 2, 1].find((m) => rows.some((r) => r.meso === m && !isPlaceholder(r)));
+  if (!from) return null;
+  const info = mesoInfo(client, scheme, from);
+  const own = logs.filter(inCycle(client));
+  // Дни недели и число тренировок остаются клиентскими, цели и запас берутся из схемы для МЦ1.
+  const meso = [{ ...(info.days ? { days: info.days } : {}), ...(info.per_week ? { per_week: info.per_week } : {}) }];
+  return {
+    from,
+    meso,
+    places: { 1: (client.places || {})[from] || {} },
+    rows: rows.filter((r) => r.meso === from && !isPlaceholder(r))
+      .sort((a, b) => String(a.workout).localeCompare(String(b.workout)) || (a.ord - b.ord))
+      .map((r) => {
+        const w = workingWeight(r, client, scheme, own);
+        const { workout, block, ord, exercise_id, name, sets, reps, tempo, rest, note } = r;
+        return { workout, block, ord, exercise_id, name, sets, reps, tempo, rest, note, loads: [w, w, w, w] };
+      }),
+  };
 }

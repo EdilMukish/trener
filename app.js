@@ -4,12 +4,12 @@ import {
   isoDate, fmtDay, toDate, addDays, weekInfo, mesoOf, wimOf, weekStart, mesoInfo, weekMeta,
   planFor, fmtPlan, fmtWeight, targetReps, weightHint, fmsResult, activeFlags, rowWarnings, parqStatus,
   placeOk, equipOf, equipList, MUSCLES, musclesOf, exMatch, exerciseTrends, attendance, clientStatus, shortName, rowsFor, workoutsWithRows, daysBetween,
-  PICK_NAME, isPlaceholder, isUnload, nextWorkout, trainingDays, weekday, dayName,
+  PICK_NAME, isPlaceholder, isUnload, nextWorkout, trainingDays, weekday, dayName, inCycle, nextCycle,
 } from './logic.js';
 import { demoApi } from './demo.js';
 import { nameEn, nameRu, youtubeSearch } from './names-en.js';
 
-const APP_VERSION = 'v41'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v42'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -570,7 +570,9 @@ const exOf = (row) => byId(S.data.exercises, row.exercise_id) || exByName(row.na
 const rowsOf = (c) => S.data.plan_rows.filter((r) => r.client_id === c.id);
 // Программа клиента — только строки с выбранным упражнением.
 const programOf = (c) => rowsOf(c).filter((r) => !isPlaceholder(r));
-const logsOf = (c) => S.data.logs.filter((l) => l.client_id === c.id);
+// Журнал клиента: весь — для истории и «Прошлый раз», текущего цикла — для недель, очереди и прогресса.
+const allLogsOf = (c) => S.data.logs.filter((l) => l.client_id === c.id);
+const logsOf = (c) => allLogsOf(c).filter(inCycle(c));
 // Программа у клиента: ссылка выпущена или клиент уже сам отмечал тренировки.
 const sentTo = (c) => !!c.share_token || S.data.logs.some((l) => l.client_id === c.id && l.by_client);
 const today = () => new Date();
@@ -800,7 +802,7 @@ function alertsBlock(alerts) {
 function viewHome() {
   const t = today();
   const clients = S.data.clients.filter((c) => !!c.archived === S.showArchived);
-  const status = new Map(clients.map((c) => [c.id, clientStatus(c, schemeOf(c), logsOf(c), t, rowsOf(c))]));
+  const status = new Map(clients.map((c) => [c.id, clientStatus(c, schemeOf(c), allLogsOf(c), t, rowsOf(c))]));
   const q = S.q.trim().toLowerCase();
   const shown = clients.filter((c) => (!S.fmt || formatOf(c).id === S.fmt) && (!q || `${c.name} ${c.goal || ''}`.toLowerCase().includes(q)))
     .sort((a, b) => a.name.localeCompare(b.name, 'ru'));
@@ -1080,6 +1082,56 @@ function newClientSheet() {
   ]);
 }
 
+// ---------- Новый цикл ----------
+const NEED_SCHEMA = 'Сначала выполни файл schema.sql в Supabase → SQL Editor, потом обнови страницу.';
+
+// После запуска и отмены программа другая: берём всё заново и открываем «Программу».
+async function cycleChanged(c, text) {
+  if (!DEMO) S.data = await api('load');
+  delete S.meso[c.id];
+  delete S.logSel[c.id];
+  S.tab[c.id] = 'program';
+  render();
+  toast(text);
+}
+
+function cycleSheet(c) {
+  if (c.cycle === undefined) return toast(NEED_SCHEMA, true);
+  const next = nextCycle(c, schemeOf(c), rowsOf(c), allLogsOf(c));
+  let start = isoDate(nextMonday());
+  const workouts = [...new Set(next.rows.map((r) => r.workout))];
+  const body = h('div', {},
+    field('Дата старта', input(start, (v) => { start = v; }, { type: 'date' })),
+    h('p', { class: 'muted small', style: 'margin:12px 0 0', text: `Упражнения мезоцикла ${next.from} станут мезоциклом 1 с рабочими весами. МЦ2 и МЦ3 составишь по ходу. Журнал, анкета и ссылка клиента остаются.` }),
+    workouts.map((w) => h('div', {},
+      h('b', { class: 'cyc__head', text: w }),
+      next.rows.filter((r) => r.workout === w).map((r) => h('div', { class: 'cyc' },
+        h('span', { text: r.name }),
+        h('span', { class: 'num muted', text: [r.sets ? `${r.sets} × ${r.reps || '—'}` : r.reps, r.loads[0] === null ? null : fmtWeight(r.loads[0])].filter(Boolean).join(', ') }))))));
+  sheet('Новый цикл', body, (w) => [
+    h('button', { class: 'btn btn--ghost', text: 'Отмена', onclick: () => w.remove() }),
+    h('button', { class: 'btn btn--primary', text: 'Начать новый цикл', onclick: async (e) => {
+      const btn = e.currentTarget;
+      if (!start) return toast('Укажи дату старта', true);
+      if (btn.getAttribute('aria-busy') === 'true') return;
+      btn.setAttribute('aria-busy', 'true');
+      try {
+        await api('cycleStart', { client_id: c.id, start, from: c.cycle, meso: next.meso, places: next.places, rows: next.rows });
+        w.remove();
+        await cycleChanged(c, `Начат цикл ${c.cycle + 1}`);
+      } catch (err) { showError(err); btn.removeAttribute('aria-busy'); }
+    } })]);
+}
+
+async function undoCycle(c) {
+  const ok = await confirmDialog({ title: 'Вернуть прошлый цикл?', text: 'Новая программа удалится вместе с правками в ней, вернётся прежняя.', verb: 'Вернуть' });
+  if (!ok) return;
+  try {
+    await api('cycleUndo', { client_id: c.id, cycle: c.cycle });
+    await cycleChanged(c, 'Прошлый цикл возвращён');
+  } catch (e) { showError(e); }
+}
+
 function nextMonday() {
   const t = today();
   const wd = (t.getDay() + 6) % 7;
@@ -1132,7 +1184,7 @@ function anketaBrief(c, flow) {
 }
 
 function viewClient(c) {
-  const st = clientStatus(c, schemeOf(c), logsOf(c), today(), rowsOf(c));
+  const st = clientStatus(c, schemeOf(c), allLogsOf(c), today(), rowsOf(c));
   const flow = clientFlow(c, st);
   // Новый клиент открывается на анкете, клиент без программы — на программе, рабочий — на тренировках.
   let tab = S.tab[c.id] || (!flow.anketa && !flow.rows ? 'profile' : flow.rows ? 'history' : 'program');
@@ -1163,7 +1215,10 @@ function viewClient(c) {
       !st.started && c.start_date ? chip(`Старт ${fmtDay(c.start_date)}`, 'info') : null,
       anketaBrief(c, flow),
       // Комментарий клиента в пилюлю не кладём: он целиком виден в журнале. PAR-Q уже показывает anketaBrief.
-      st.alerts.filter((a) => a.kind !== 'note' && a.kind !== 'parq').map((a) => chip(a.text, a.tone === 'info' ? 'info' : a.tone))));
+      st.alerts.filter((a) => a.kind !== 'note' && a.kind !== 'parq').map((a) => chip(a.text, a.tone === 'info' ? 'info' : a.tone))),
+    st.finished && programOf(c).length ? h('div', { class: 'next-step' },
+      h('p', { text: '12 недель пройдено. Новый цикл начнётся с упражнений последнего мезоцикла и рабочих весов.' }),
+      h('button', { class: 'btn btn--primary', text: 'Начать новый цикл', onclick: () => cycleSheet(c) })) : null);
   const active = sub ? sub.parent : tab;
   const tabs = tabKeys(h('nav', { class: 'tabs', role: 'tablist', 'aria-label': 'Разделы клиента' }, TABS.map(([id, name]) =>
     h('button', { class: `tab${active === id ? ' is-active' : ''}`, role: 'tab', 'aria-selected': String(active === id), text: name, onclick: () => open(id) }))));
@@ -1181,16 +1236,16 @@ function viewClient(c) {
 // Одна тренировка = записи одного дня по одной тренировке программы от одного автора.
 function sessionsOf(c) {
   const map = new Map();
-  for (const l of logsOf(c)) {
-    const key = `${l.date}|${l.workout}|${l.by_client ? 1 : 0}`;
-    if (!map.has(key)) map.set(key, { date: l.date, workout: l.workout, week: l.week, by_client: !!l.by_client, items: [] });
+  for (const l of allLogsOf(c)) {
+    const key = `${l.date}|${l.workout}|${l.by_client ? 1 : 0}|${l.cycle || 1}`;
+    if (!map.has(key)) map.set(key, { date: l.date, workout: l.workout, week: l.week, cycle: l.cycle || 1, by_client: !!l.by_client, items: [] });
     map.get(key).items.push(l);
   }
   return [...map.values()].sort((a, b) => String(b.date).localeCompare(String(a.date)));
 }
 
 function tabHistory(c) {
-  if (!programOf(c).length && !logsOf(c).length) return emptyState('Программа ещё пустая', 'Тренировки записываются по упражнениям программы. Сначала составь её.',
+  if (!programOf(c).length && !allLogsOf(c).length) return emptyState('Программа ещё пустая', 'Тренировки записываются по упражнениям программы. Сначала составь её.',
     act('Составить программу', () => { S.tab[c.id] = 'program'; render(); }, true));
   const all = sessionsOf(c);
   const more = S.histMore?.[c.id];
@@ -1208,7 +1263,7 @@ function tabHistory(c) {
         h('span', { class: 'sess__date num', text: fmtDay(s.date) }),
         h('span', { class: 'sess__main' },
           h('b', { text: s.workout || 'Тренировка' }),
-          h('span', { class: 'muted small', text: `${s.week ? `неделя ${s.week}, ` : ''}${n} ${plural(n, 'упражнение', 'упражнения', 'упражнений')}${s.items.some((l) => l.comment) ? ', есть комментарий' : ''}` })),
+          h('span', { class: 'muted small', text: `${s.cycle !== (c.cycle || 1) ? `цикл ${s.cycle}, ` : ''}${s.week ? `неделя ${s.week}, ` : ''}${n} ${plural(n, 'упражнение', 'упражнения', 'упражнений')}${s.items.some((l) => l.comment) ? ', есть комментарий' : ''}` })),
         h('span', { class: 'sess__tags' },
           pain ? chip(`Боль ${pain}`, pain >= 4 ? 'bad' : 'warn') : null,
           chip(s.by_client ? 'Отметил клиент' : 'Записал тренер', s.by_client ? 'info' : 'muted'))),
@@ -1226,8 +1281,8 @@ function tabHistory(c) {
       : emptyState('Тренировок пока нет', selfLogs(c)
         ? 'Когда клиент отметит тренировку по своей ссылке, она появится здесь.'
         : 'Запиши первую тренировку, и здесь появится история и рост силы.'),
-    all.length ? h('div', { class: 'section' }, h('h2', { class: 'h2', text: 'Прогресс' })) : null,
-    all.length ? tabProgress(c) : null);
+    logsOf(c).length ? h('div', { class: 'section' }, h('h2', { class: 'h2', text: 'Прогресс' })) : null,
+    logsOf(c).length ? tabProgress(c) : null);
 }
 
 // Ссылки клиентам всегда на основной адрес: тестовые адреса Vercel (trainee-xxxx-….vercel.app)
@@ -1330,7 +1385,7 @@ function tabLog(c) {
   const cards = list.map((r) => {
     const p = planFor(r, sel.week, c, scheme);
     const existing = logs.find((l) => l.plan_row_id === r.id && l.date === sel.date);
-    const prev = logs.filter((l) => l.name === r.name && (l.date < sel.date || (l.date === sel.date && l.plan_row_id !== r.id))).sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+    const prev = allLogsOf(c).filter((l) => l.name === r.name && (l.date < sel.date || (l.date === sel.date && l.plan_row_id !== r.id))).sort((a, b) => (a.date < b.date ? 1 : -1))[0];
     const d = { weight: existing?.weight ?? '', reps: existing?.reps ?? '', rir: existing?.rir ?? '', pain: existing?.pain ?? '', comment: existing?.comment ?? '', id: existing?.id, ...(draftAll.get(r.id) || {}) };
     drafts.set(r.id, d);
     draftAll.set(r.id, d);
@@ -1534,6 +1589,10 @@ function tabProgram(c) {
     field('Схема на 12 недель', select([['', 'Без схемы'], ...S.data.schemes.map((s) => [s.id, s.name])], c.scheme_id, async (v) => { await save('clients', { id: c.id, scheme_id: v || null }); render(); })),
     field('Дата старта', input(c.start_date, async (v) => { await save('clients', { id: c.id, start_date: v || null }); render(); }, { type: 'date' })));
 
+  const undo = (c.cycle || 1) > 1 && !logsOf(c).length ? h('div', { class: 'next-step', style: 'margin:0 0 16px' },
+    h('p', { text: `Идёт цикл ${c.cycle}, записей в нём пока нет.` }),
+    h('button', { class: 'btn btn--small', text: 'Вернуть прошлый цикл', onclick: () => undoCycle(c) })) : null;
+
   const mesoTabs = h('div', { class: 'row', style: 'margin-bottom:12px' },
     h('div', { class: 'seg seg--meso' }, [1, 2, 3].map((i) => h('button', { class: [i === m ? 'is-active' : '', i === nowMeso ? 'is-now' : ''].filter(Boolean).join(' ') || null, 'data-tip': i === nowMeso ? 'Клиент сейчас в этом мезоцикле' : null, onclick: () => { S.meso[c.id] = i; render(); } },
       i === nowMeso ? h('span', { class: 'seg__now', 'aria-hidden': 'true' }) : null, h('span', { class: 'seg__main', text: `МЦ${i}` }), h('span', { class: 'seg__sub', text: `нед. ${i * 4 - 3}–${i * 4}` }), i === nowMeso ? h('span', { class: 'sr-only', text: ' (сейчас)' }) : null))),
@@ -1572,7 +1631,7 @@ function tabProgram(c) {
   const workouts = WORKOUTS.map((w) => workoutBlock(c, m, w, rowsFor(rows, m, w), flags));
 
   return h('div', {},
-    top, mesoTabs,
+    undo, top, mesoTabs,
     mesoBox,
     balance ? h('p', { class: 'small', style: 'margin:0 0 16px' }, balance) : null,
     workouts,
@@ -1794,7 +1853,7 @@ function aiProgress(c) {
     program: progRows,
     trends: exerciseTrends(logs, (w) => isUnload(c, schemeOf(c), w)).map((t) => ({ name: t.name, trend: t.trend, regress: t.regress ? t.why : null, changePct: t.change === null ? null : Math.round(t.change * 100), points: t.pts.slice(-6).map((p) => ({ week: p.week, kg: p.weight, reps: p.reps, rir: p.rir, unload: p.deload || undefined })) })),
     attendance: attendance(c, schemeOf(c), logs).filter((a) => a.week <= wi.week && a.plan).map((a) => ({ week: a.week, done: a.fact, plan: a.plan })),
-    pains: logs.filter((l) => Number(l.pain) >= 1).slice(0, 10).map((l) => ({ name: l.name, week: l.week, pain: l.pain, comment: l.comment || '' })),
+    pains: allLogsOf(c).filter((l) => Number(l.pain) >= 1).slice(0, 10).map((l) => ({ name: l.name, week: l.week, pain: l.pain, comment: l.comment || '' })),
     measurements: S.data.measurements.filter((x) => x.client_id === c.id).map((x) => ({ date: x.date, weight: x.weight, waist: x.waist, hips: x.hips, chest: x.chest })),
   };
 }
