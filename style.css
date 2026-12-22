@@ -428,6 +428,8 @@ label > .field__err { display: block; margin-top: 4px; }
 .note-box { background: var(--blue-soft); border-radius: var(--radius-s); padding: 12px 16px; margin: 12px 0; color: #17327a; }
 .note-box .muted { color: #3c55a0; }
 .flash:empty { display: none; }
+/* Сообщение над кнопкой «Сохранить» лежит поверх карточек, поэтому ему нужна подложка. */
+.sticky-save .flash { padding: 8px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-s); box-shadow: var(--shadow); }
 
 @media (prefers-reduced-motion: reduce) {
   .btn:active, .card--link:active, .alert:active, .tab:active, .seg button:active, .icon:active, .load .fill:active, .yn button:active, .check:active, .back:active, :where(button):active { transform: none; }
@@ -594,8 +596,9 @@ a.back { text-decoration: none; }
 .sess__main { display: grid; gap: 2px; min-width: 0; }
 .sess__tags { display: flex; gap: 8px; flex-wrap: wrap; }
 .sess__list { list-style: none; margin: 0; padding: 0 16px 12px; display: grid; gap: 4px; border-top: 1px solid var(--line); padding-top: 12px; }
-.sess__list li { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; }
-.sess__list li > :last-child { white-space: nowrap; }
+.sess__list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; font-size: 14px; }
+.sess__list li > .num { white-space: nowrap; }
+.sess__note { grid-column: 1 / -1; color: var(--muted); overflow-wrap: anywhere; }
 @media (max-width: 767.98px) {
   .sess__date { width: auto; }
   .sess > summary { grid-template-columns: auto minmax(0, 1fr) auto; padding: 12px; }

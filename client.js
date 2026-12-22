@@ -1,7 +1,7 @@
 // Страница клиента: неделя и тренировка на сегодня. Только чтение.
 import {
   WEEKS, isoDate, fmtDay, toDate, weekInfo, mesoOf, wimOf, mesoInfo, weekMeta, planFor, fmtWeight,
-  weekSchedule, rowsFor, workoutsWithRows, dayName, weekday, weekStart, placeOf, targetReps, weightHint,
+  weekSchedule, rowsFor, workoutsWithRows, dayName, weekday, weekStart, placeOf, targetReps, weightHint, isPlaceholder,
 } from './logic.js';
 import { demoShare } from './demo.js';
 import { nameEn, nameRu, youtubeSearch } from './names-en.js';
@@ -10,7 +10,7 @@ document.addEventListener('touchstart', () => {}, { passive: true });
 
 const root = document.getElementById('cl');
 const token = (location.pathname.match(/^\/c\/([A-Za-z0-9_-]+)/) || [])[1] || new URLSearchParams(location.search).get('k') || '';
-const S = { tab: 'today', pick: null, weekView: null, data: null, drafts: {}, saving: false };
+const S = { tab: 'today', pick: null, weekView: null, data: null, drafts: {}, planWeight: {}, saving: false };
 
 function h(tag, props, ...kids) {
   const el = document.createElement(tag);
@@ -124,7 +124,8 @@ function tabKeys(nav) {
 }
 
 function render() {
-  const { client: c, scheme, rows, warmups } = S.data;
+  const { client: c, scheme, warmups } = S.data;
+  const rows = S.data.rows.filter((r) => !isPlaceholder(r)); // пустые строки шаблона клиенту не программа
   const now = new Date();
   const wi = weekInfo(c.start_date, now);
   const tabs = tabKeys(h('nav', { class: 'tabs', role: 'tablist', 'aria-label': 'Программа' },
@@ -164,6 +165,7 @@ function logFields(r, p, logWeek, c, scheme) {
   const prev = (S.data.logs || []).filter((l) => l.name === r.name && l.date < today)[0];
   if (!S.restored) { S.restored = draftGet(cKey()); Object.assign(S.drafts, S.restored?.rows || {}); S.restored ||= { rows: {} }; }
   const d = S.drafts[r.id] ||= { weight: saved?.weight ?? '', reps: saved?.reps ?? '', rir: saved?.rir ?? '', pain: saved?.pain ?? '', comment: saved?.comment ?? '' };
+  S.planWeight[r.id] = p.weight; // тот вес, что клиент видит серым
   const hintEl = h('div', { class: 'hint' });
   const upd = () => {
     const unload = weekMeta(c, scheme, logWeek).type === 'Разгрузка';
@@ -171,8 +173,11 @@ function logFields(r, p, logWeek, c, scheme) {
     hintEl.className = `hint${hint ? ` hint--${hint.tone}` : ''}`;
     hintEl.textContent = hint?.tone === 'bad' ? 'Боль: остановитесь и напишите тренеру' : (hint?.text || '');
   };
-  const box = (key, label, ph) => h('label', {}, h('span', { class: 'prow__lbl', text: label }),
-    h('input', { class: 'input num', inputmode: 'decimal', value: d[key], placeholder: ph ?? '', oninput: (e) => { d[key] = e.target.value.replace(',', '.'); upd(); cKeep(); } }));
+  const box = (key, label, ph) => {
+    const isWhole = key === 'rir' || key === 'pain';
+    return h('label', {}, h('span', { class: 'prow__lbl', text: label }),
+      h('input', { class: 'input num', inputmode: isWhole ? 'numeric' : 'decimal', value: d[key], placeholder: ph ?? '', 'data-whole': isWhole, onblur: isWhole ? (e) => checkWhole(e.target) : null, oninput: (e) => { clearInvalid(e.target); d[key] = e.target.value.replace(',', '.'); upd(); cKeep(); } }));
+  };
   upd();
   return h('div', { style: 'margin-top:12px;display:grid;gap:8px' },
     prev ? h('div', { class: 'small muted num', text: `Прошлый раз ${fmtDay(prev.date)}: ${fmtWeight(prev.weight)} × ${prev.reps ?? '—'}, запас ${prev.rir ?? '—'}` }) : null,
@@ -181,17 +186,63 @@ function logFields(r, p, logWeek, c, scheme) {
     hintEl);
 }
 
+// «Запас» и «Боль» в базе целые числа: про дробь говорим у поля, а не после отправки.
+let errSeq = 0;
+function clearInvalid(el) {
+  el.removeAttribute('aria-invalid');
+  el.removeAttribute('aria-describedby');
+  el.parentElement.querySelector('.field__err')?.remove();
+}
+function checkWhole(el) {
+  clearInvalid(el);
+  const t = el.value.trim().replace(',', '.');
+  if (!t || (Number.isInteger(Number(t)) && Number(t) >= 0 && Number(t) <= 10)) return true;
+  const id = `ferr${++errSeq}`;
+  el.setAttribute('aria-invalid', 'true');
+  el.setAttribute('aria-describedby', id);
+  el.parentElement.append(h('span', { class: 'field__err', id, role: 'alert', text: 'Целое от 0 до 10' }));
+  return false;
+}
+
+// Что-то вписано: повторы, вес, боль или комментарий. Пустую строку не отправляем: она стёрла бы сохранённое.
+const filled = (d) => [d.reps, d.weight, d.pain, d.comment].some((v) => v !== undefined && v !== null && v !== '');
+
+// Форму строим заново из сохранённого: поля показывают то, что записано, повторное нажатие это не меняет.
+function redraw(message) {
+  render();
+  const btn = root.querySelector('.sticky-save .btn');
+  if (!btn) return;
+  flash(btn, message, true);
+  btn.focus({ preventScroll: true });
+}
+
 async function saveLogs(list, logWeek, btn) {
-  const rows = list.map((r) => ({ plan_row_id: r.id, ...S.drafts[r.id] })).filter((d) => d && (d.reps !== '' || d.weight !== '' || d.pain !== '' || d.comment));
+  const bad = [...root.querySelectorAll('input[data-whole]')].filter((el) => !checkWhole(el));
+  if (bad.length) {
+    bad[0].scrollIntoView({ block: 'center' });
+    bad[0].focus({ preventScroll: true });
+    return flash(btn, 'Впишите в «Запас» и «Боль» целые числа, например 2');
+  }
+  const rows = list.filter((r) => S.drafts[r.id]).map((r) => {
+    const d = { plan_row_id: r.id, ...S.drafts[r.id] };
+    // Повторы есть, а вес не тронут: клиент сделал вес из плана. Записываем его, как в форме тренера.
+    if (d.weight === '' && d.reps !== '') d.weight = S.planWeight[r.id] ?? '';
+    return d;
+  }).filter(filled);
   if (!rows.length) return flash(btn, 'Впишите повторы хотя бы в одном упражнении');
   if (token === 'demo') {
-    for (const d of rows) S.data.logs.unshift({ ...d, date: isoDate(new Date()), week: logWeek });
-    return flash(btn, `Сохранено: ${rows.length}. В демо результаты не уходят тренеру.`, true);
+    for (const d of rows) {
+      S.data.logs.unshift({ ...d, date: isoDate(new Date()), week: logWeek });
+      delete S.drafts[d.plan_row_id];
+    }
+    cKeep();
+    return redraw(`Сохранено: ${rows.length}. В демо результаты не уходят тренеру.`);
   }
   const label = btn.textContent;
   btn.setAttribute('aria-busy', 'true');
   // меньше 100 мс — без кружка, чтобы не мигало
   const t = setTimeout(() => { btn.disabled = true; btn.classList.add('is-loading'); btn.textContent = 'Сохраняю…'; }, 100);
+  let done = '';
   try {
     let r;
     try {
@@ -205,7 +256,7 @@ async function saveLogs(list, logWeek, btn) {
     }
     for (const d of rows) delete S.drafts[d.plan_row_id];
     cKeep();
-    flash(btn, `Сохранено: ${data.saved}. Тренер увидит результаты.`, true);
+    done = `Сохранено: ${data.saved}. Тренер увидит результаты.`;
   } catch (e) {
     flash(btn, e.message);
   } finally {
@@ -213,6 +264,7 @@ async function saveLogs(list, logWeek, btn) {
     btn.removeAttribute('aria-busy'); btn.disabled = false; btn.classList.remove('is-loading');
     btn.textContent = label;
   }
+  if (done) redraw(done);
 }
 
 function flash(btn, text, ok = false) {
@@ -250,11 +302,15 @@ function wuList(items) {
     w.note ? h('span', { class: 'wu__note', text: [w.phase, w.note].filter(Boolean).join(' · ') }) : null));
 }
 
+// Программа на этот мезоцикл ещё не составлена.
+const preparing = () => h('div', { class: 'empty', text: 'Тренер готовит следующий блок. Загляните позже.' });
+
 function viewToday(c, scheme, rows, warmups, now) {
   const tp = todayPlan(c, scheme, rows, now);
   let week = tp.week || tp.wi.week;
   const meso = mesoOf(week);
   const wos = workoutsWithRows(rows, meso);
+  if (!wos.length) return preparing();
   let workout = S.pick || tp.item?.workout || wos[0];
   if (!wos.includes(workout)) workout = wos[0];
   const meta = weekMeta(c, scheme, week);
@@ -296,6 +352,8 @@ function viewWeek(c, scheme, rows, now) {
   const info = mesoInfo(c, scheme, meso);
   const t = isoDate(now);
   const days = sched.length ? sched : workoutsWithRows(rows, meso).map((w) => ({ workout: w, date: null }));
+  // «Открыть тренировку» ведёт на вкладку «Сегодня»: пока на текущий мезоцикл программы нет, открывать там нечего.
+  const canOpen = workoutsWithRows(rows, mesoOf(wi.week)).length > 0;
   return h('div', {},
     h('div', { class: 'row', style: 'margin-bottom:8px' },
       h('button', { class: 'btn btn--small', text: 'Назад', 'aria-label': 'Прошлая неделя', disabled: week <= 1, onclick: () => { S.weekView = week - 1; render(); } }),
@@ -307,6 +365,7 @@ function viewWeek(c, scheme, rows, now) {
       meta.type === 'Разгрузка' ? chip('Разгрузочная неделя', 'info') : null),
     info.goal ? h('p', { class: 'muted small', text: info.goal }) : null,
     meta.comment ? h('div', { class: 'note-box' }, h('div', { class: 'small muted', text: 'Комментарий тренера' }), meta.comment) : null,
+    days.length ? null : preparing(),
     days.map((d) => {
       const list = rowsFor(rows, meso, d.workout);
       const isToday = d.date && isoDate(d.date) === t;
@@ -319,7 +378,7 @@ function viewWeek(c, scheme, rows, now) {
           return h('div', { class: 'wu' }, h('span', {}, r.block ? h('b', { text: `${r.block} ` }) : null, r.name),
             h('span', { class: 'num muted', text: `${p.sets ? `${p.sets}×${p.reps}` : p.reps}${p.weight !== null ? ` · ${fmtWeight(p.weight)}` : ''}` }));
         })),
-        h('button', { class: 'btn btn--small', style: 'margin-top:8px', text: 'Открыть тренировку', onclick: () => { S.pick = d.workout; S.tab = 'today'; render(); window.scrollTo(0, 0); } }));
+        canOpen ? h('button', { class: 'btn btn--small', style: 'margin-top:8px', text: 'Открыть тренировку', onclick: () => { S.pick = d.workout; S.tab = 'today'; render(); window.scrollTo(0, 0); } }) : null);
     }));
 }
 

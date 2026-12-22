@@ -6,6 +6,9 @@ export const WORKOUTS = ['T1', 'T2', 'T3', 'T4'];
 export const PLACES = ['Зал', 'Дом', 'Площадка'];
 export const FLAGS = ['Плечо', 'Поясница-экстензия', 'Поясница-флексия', 'Колено', 'Другое'];
 export const FORMAT = 'Чередующиеся сеты (A1–A2; B1–B2; C1–C2)';
+// Пустая строка из шаблона («Тип программы»): упражнение ещё не выбрано, это не программа.
+export const PICK_NAME = 'Выбери упражнение';
+export const isPlaceholder = (row) => row.name === PICK_NAME;
 // Формат работы с клиентом: где он тренируется и кто отмечает результаты.
 export const CLIENT_FORMATS = [
   { id: 'gym', label: 'В зале', place: 'Зал', self: false },
@@ -273,8 +276,10 @@ export function attendance(client, scheme, logs, upToWeek = WEEKS) {
 }
 
 // Сводка по клиенту для главной: где он, когда был, что требует внимания.
-export function clientStatus(client, scheme, logs, today = new Date()) {
+export function clientStatus(client, scheme, logs, today = new Date(), rows = null) {
   const wi = weekInfo(client.start_date, today);
+  // Мезоциклы, где выбрано хотя бы одно упражнение. Без rows программу не проверяем.
+  const built = rows && new Set(rows.filter((r) => r.client_id === client.id && !isPlaceholder(r)).map((r) => r.meso));
   const mine = logs.filter((l) => l.client_id === client.id);
   const lastDate = mine.reduce((m, l) => (!m || l.date > m ? l.date : m), null);
   const daysSince = lastDate ? daysBetween(lastDate, today) : null;
@@ -285,13 +290,22 @@ export function clientStatus(client, scheme, logs, today = new Date()) {
   const down = trends.filter((t) => t.trend === 'down').length;
   const alerts = [];
   if (!client.start_date) alerts.push({ tone: 'muted', text: 'Нет даты старта программы' });
+  // Программа есть, но не на текущий мезоцикл: клиенту нечего выполнять, пока блока нет.
+  if (built?.size && wi.started && !wi.finished && !built.has(wi.meso)) alerts.push({ tone: 'bad', text: `Нет программы на мезоцикл ${wi.meso}` });
   if (wi.started && !wi.finished && (daysSince === null ? daysBetween(client.start_date, today) >= 5 : daysSince >= 5)) {
     const self = selfLogs(client);
     alerts.push({ tone: 'warn', text: daysSince === null ? (self ? 'Пока нет отметок о тренировках' : 'Тренировок ещё не было') : (self ? `Нет отметок о тренировках ${daysSince} дн.` : `Нет тренировок ${daysSince} дн.`) });
   }
   if (recentPain.length) alerts.push({ tone: 'bad', text: `Боль 4+ (${recentPain.length}) за 2 недели` });
   if (regress.length) alerts.push({ tone: 'bad', text: `Регресс: ${regress.map((r) => shortName(r.name)).join(', ')}` });
-  if (wi.started && !wi.finished && wi.wim === 4 && wi.meso < 3) alerts.push({ tone: 'info', text: `Пора готовить мезоцикл ${wi.meso + 1}` });
+  // Комментарии клиента за неделю: иначе тренер увидит их, только если сам откроет нужную тренировку.
+  const notes = mine.filter((l) => l.by_client && l.comment && daysBetween(l.date, today) <= 7).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  if (notes.length) {
+    const said = String(notes[0].comment).replace(/\s+/g, ' ').trim();
+    const short = said.length > 60 ? `${said.slice(0, 59).trimEnd()}…` : said;
+    alerts.push({ tone: 'info', kind: 'note', text: `Комментарий: «${short}»${notes.length > 1 ? `, и ещё ${notes.length - 1}` : ''}` });
+  }
+  if (wi.started && !wi.finished && wi.wim === 4 && wi.meso < 3 && !built?.has(wi.meso + 1)) alerts.push({ tone: 'info', text: `Пора готовить мезоцикл ${wi.meso + 1}` });
   if (wi.finished) alerts.push({ tone: 'info', text: 'Программа на 12 недель закончилась' });
   return { ...wi, lastDate, daysSince, up, down, trend: up > down ? 'up' : down > up ? 'down' : (up || down ? 'flat' : null), alerts, regress, pain: recentPain };
 }

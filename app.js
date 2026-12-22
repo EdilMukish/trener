@@ -4,11 +4,12 @@ import {
   isoDate, fmtDay, toDate, addDays, weekInfo, mesoOf, wimOf, weekStart, mesoInfo, weekMeta,
   planFor, fmtPlan, fmtWeight, targetReps, weightHint, fmsResult, activeFlags, rowWarnings, parqStatus,
   placeOk, equipOf, equipList, MUSCLES, musclesOf, exMatch, exerciseTrends, attendance, clientStatus, shortName, rowsFor, workoutsWithRows, daysBetween,
+  PICK_NAME, isPlaceholder,
 } from './logic.js';
 import { demoApi } from './demo.js';
 import { nameEn, nameRu, youtubeSearch } from './names-en.js';
 
-const APP_VERSION = 'v38'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v39'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -164,6 +165,11 @@ function numErr(v, mode = 'decimal') {
   const n = Number(t.replace(',', '.'));
   if (Number.isFinite(n) && n >= 0) return '';
   return mode === 'numeric' ? 'Впиши число цифрами, например 29' : 'Впиши число, например 72,5';
+}
+// «Запас» и «Боль» в базе целые числа: «1,5» не сохранится, поэтому говорим об этом у поля.
+function wholeErr(v) {
+  const t = String(v ?? '').trim().replace(',', '.');
+  return !t || (Number.isInteger(Number(t)) && Number(t) >= 0 && Number(t) <= 10) ? '' : 'Целое от 0 до 10';
 }
 function input(value, on, { requiredMsg, ...props } = {}) {
   if (props.type === 'date') { const { type, ...rest } = props; return dateInput(value, on, rest); }
@@ -521,6 +527,8 @@ const schemeOf = (c) => byId(S.data.schemes, c.scheme_id) || null;
 const exByName = (name) => S.data.exercises.find((e) => e.name === name);
 const exOf = (row) => byId(S.data.exercises, row.exercise_id) || exByName(row.name);
 const rowsOf = (c) => S.data.plan_rows.filter((r) => r.client_id === c.id);
+// Программа клиента — только строки с выбранным упражнением.
+const programOf = (c) => rowsOf(c).filter((r) => !isPlaceholder(r));
 const logsOf = (c) => S.data.logs.filter((l) => l.client_id === c.id);
 // Программа у клиента: ссылка выпущена или клиент уже сам отмечал тренировки.
 const sentTo = (c) => !!c.share_token || S.data.logs.some((l) => l.client_id === c.id && l.by_client);
@@ -686,7 +694,7 @@ function pager(total, page, per, onPage) {
 function viewHome() {
   const t = today();
   const clients = S.data.clients.filter((c) => !!c.archived === S.showArchived);
-  const status = new Map(clients.map((c) => [c.id, clientStatus(c, schemeOf(c), logsOf(c), t)]));
+  const status = new Map(clients.map((c) => [c.id, clientStatus(c, schemeOf(c), logsOf(c), t, rowsOf(c))]));
   const q = S.q.trim().toLowerCase();
   const shown = clients.filter((c) => (!S.fmt || formatOf(c).id === S.fmt) && (!q || `${c.name} ${c.goal || ''}`.toLowerCase().includes(q)))
     .sort((a, b) => a.name.localeCompare(b.name, 'ru'));
@@ -695,12 +703,14 @@ function viewHome() {
   if (!S.showArchived) {
     for (const c of clients) {
       // Незаконченная подготовка: без программы или без ссылки клиент не начнёт.
-      if (!rowsOf(c).length) alerts.push({ c, a: { tone: 'info', text: 'Программа не составлена' } });
+      if (!programOf(c).length) alerts.push({ c, a: { tone: 'info', text: 'Программа не составлена' } });
       else if (!sentTo(c)) alerts.push({ c, a: { tone: 'info', text: 'Программа не отправлена клиенту' } });
       for (const a of status.get(c.id).alerts) if (a.tone !== 'muted') alerts.push({ c, a });
     }
     const order = { bad: 0, warn: 1, info: 2 };
-    alerts.sort((x, y) => order[x.a.tone] - order[y.a.tone]);
+    // Комментарий клиента важнее прочих справочных строк: на главной помещаются только 12.
+    const rank = (a) => (a.kind === 'note' ? 1.5 : order[a.tone]);
+    alerts.sort((x, y) => rank(x.a) - rank(y.a));
   }
 
   const PER = 25;
@@ -747,10 +757,12 @@ function rerenderList() {
 }
 
 function openClient(c, alert) {
-  if (alert && /Боль|Регресс/.test(alert.text)) S.tab[c.id] = 'history';
-  if (alert && /мезоцикл|Программа не/.test(alert.text)) S.tab[c.id] = 'program';
+  // В тексте комментария клиента могут быть любые слова, поэтому его узнаём по kind, а не по тексту.
+  const about = !alert || alert.kind === 'note' ? '' : alert.text;
+  if (alert?.kind === 'note' || /Боль|Регресс/.test(about)) S.tab[c.id] = 'history';
+  if (/мезоцикл|Программа не/.test(about)) S.tab[c.id] = 'program';
   // Открываем на текущем мезоцикле; «Пора готовить мезоцикл N» — сразу на N.
-  const next = alert && alert.text.match(/мезоцикл (\d)/);
+  const next = about.match(/мезоцикл (\d)/);
   if (next) S.meso[c.id] = Number(next[1]); else delete S.meso[c.id];
   go(`#/c/${c.id}`);
 }
@@ -763,7 +775,7 @@ function clientRow(c, st) {
   const last = !st.lastDate ? chip('Не было', 'muted')
     : st.daysSince >= 5 ? chip(`${st.daysSince} дн. назад`, 'warn')
       : chip(st.daysSince === 0 ? 'Сегодня' : `${st.daysSince} дн. назад`);
-  const setup = !rowsOf(c).length ? chip('Нет программы', 'info') : !sentTo(c) ? chip('Не отправлена', 'info') : null;
+  const setup = !programOf(c).length ? chip('Нет программы', 'info') : !sentTo(c) ? chip('Не отправлена', 'info') : null;
   const sig = [setup, st.up ? chip(`↑ ${st.up}`, 'good') : null, st.down ? chip(`↓ ${st.down}`, 'bad') : null,
     st.regress.length ? chip('Регресс', 'bad') : null, st.pain.length ? chip('Боль', 'bad') : null].filter(Boolean);
   return dtRow(() => openClient(c), [
@@ -979,10 +991,10 @@ const SUBVIEWS = { profile: { title: 'Анкета' }, log: { title: 'Запис
 function clientFlow(c, st) {
   const parq = Array.from({ length: 7 }, (_, i) => (c.parq || [])[i] ?? null);
   const anketa = parq.every((a) => a !== null) && fmsResult(c.fms).complete;
-  const rows = rowsOf(c).length;
+  const rows = programOf(c).length;
   const sent = sentTo(c);
   const idle = st.alerts.find((a) => a.tone === 'warn');
-  const fix = st.alerts.find((a) => a.tone === 'bad' || /мезоцикл|закончилась/.test(a.text));
+  const fix = st.alerts.find((a) => a.kind !== 'note' && (a.tone === 'bad' || /мезоцикл|закончилась/.test(a.text)));
   const last = !st.lastDate ? 'Тренировок не было' : st.daysSince === 0 ? 'Тренировка сегодня' : `Тренировка ${st.daysSince} дн. назад`;
   const steps = [
     { n: 1, name: 'Анкета', done: anketa, hint: anketa ? 'Заполнена' : 'PAR-Q и FMS', go: () => { S.tab[c.id] = 'profile'; render(); } },
@@ -1015,7 +1027,7 @@ function anketaBrief(c, flow) {
 }
 
 function viewClient(c) {
-  const st = clientStatus(c, schemeOf(c), logsOf(c), today());
+  const st = clientStatus(c, schemeOf(c), logsOf(c), today(), rowsOf(c));
   const flow = clientFlow(c, st);
   // Новый клиент открывается на анкете, клиент без программы — на программе, рабочий — на тренировках.
   let tab = S.tab[c.id] || (!flow.anketa && !flow.rows ? 'profile' : flow.rows ? 'history' : 'program');
@@ -1039,7 +1051,8 @@ function viewClient(c) {
       st.started && !st.finished ? chip(`Неделя ${st.week} из ${WEEKS}, МЦ${st.meso}`) : null,
       !st.started && c.start_date ? chip(`Старт ${fmtDay(c.start_date)}`, 'info') : null,
       anketaBrief(c, flow),
-      st.alerts.map((a) => chip(a.text, a.tone === 'info' ? 'info' : a.tone))));
+      // Комментарий клиента в пилюлю не кладём: он целиком виден в журнале.
+      st.alerts.filter((a) => a.kind !== 'note').map((a) => chip(a.text, a.tone === 'info' ? 'info' : a.tone))));
   const active = sub ? sub.parent : tab;
   const tabs = tabKeys(h('nav', { class: 'tabs', role: 'tablist', 'aria-label': 'Разделы клиента' }, TABS.map(([id, name]) =>
     h('button', { class: `tab${active === id ? ' is-active' : ''}`, role: 'tab', 'aria-selected': String(active === id), text: name, onclick: () => open(id) }))));
@@ -1065,7 +1078,7 @@ function sessionsOf(c) {
 }
 
 function tabHistory(c) {
-  if (!rowsOf(c).length) return emptyState('Программа ещё пустая', 'Тренировки записываются по упражнениям программы. Сначала составь её.',
+  if (!programOf(c).length && !logsOf(c).length) return emptyState('Программа ещё пустая', 'Тренировки записываются по упражнениям программы. Сначала составь её.',
     act('Составить программу', () => { S.tab[c.id] = 'program'; render(); }, true));
   const all = sessionsOf(c);
   const more = S.histMore?.[c.id];
@@ -1083,13 +1096,14 @@ function tabHistory(c) {
         h('span', { class: 'sess__date num', text: fmtDay(s.date) }),
         h('span', { class: 'sess__main' },
           h('b', { text: s.workout || 'Тренировка' }),
-          h('span', { class: 'muted small', text: `${s.week ? `неделя ${s.week}, ` : ''}${n} ${plural(n, 'упражнение', 'упражнения', 'упражнений')}` })),
+          h('span', { class: 'muted small', text: `${s.week ? `неделя ${s.week}, ` : ''}${n} ${plural(n, 'упражнение', 'упражнения', 'упражнений')}${s.items.some((l) => l.comment) ? ', есть комментарий' : ''}` })),
         h('span', { class: 'sess__tags' },
           pain ? chip(`Боль ${pain}`, pain >= 4 ? 'bad' : 'warn') : null,
           chip(s.by_client ? 'Отметил клиент' : 'Записал тренер', s.by_client ? 'info' : 'muted'))),
       h('ul', { class: 'sess__list' }, s.items.map((l) => h('li', {},
         h('span', { text: shortName(l.name) }),
-        h('span', { class: 'num muted', text: [l.weight ? fmtWeight(l.weight) : null, l.reps ? `× ${l.reps}` : null].filter(Boolean).join(' ') || 'отмечено' })))));
+        h('span', { class: 'num muted', text: [l.weight ? fmtWeight(l.weight) : null, l.reps ? `× ${l.reps}` : null].filter(Boolean).join(' ') || 'отмечено' }),
+        l.comment ? h('span', { class: 'sess__note', text: `«${l.comment}»` }) : null))));
   };
   return h('div', {},
     record,
@@ -1110,10 +1124,12 @@ const SHARE_ORIGIN = location.hostname.endsWith('.vercel.app') ? 'https://traine
 
 async function shareSheet(c, btn) {
   let cur = c;
-  // Пустую программу не отправляем: клиент открыл бы пустую страницу.
-  if (!cur.share_token && !rowsOf(c).length) {
-    sheet('Сначала программа', h('p', { class: 'muted', style: 'margin:0', text: 'Ссылка покажет клиенту программу на неделю. Пока в программе нет упражнений, отправлять нечего.' }),
-      (wrap) => [h('button', { class: 'btn btn--ghost', onclick: () => wrap.remove(), text: 'Отмена' }), h('button', { class: 'btn btn--primary', text: 'Составить программу', onclick: () => { wrap.remove(); S.tab[c.id] = 'program'; render(); } })]);
+  // Пустую программу не отправляем: клиент открыл бы пустую страницу. Строки без упражнения тоже пустые.
+  const ready = programOf(c).length;
+  const blank = rowsOf(c).length - ready;
+  if (!cur.share_token && !ready) {
+    sheet('Сначала программа', h('p', { class: 'muted', style: 'margin:0', text: `Ссылка покажет клиенту программу на неделю. ${blank ? 'В строках пока не выбраны упражнения' : 'Пока в программе нет упражнений'}, отправлять нечего.` }),
+      (wrap) => [h('button', { class: 'btn btn--ghost', onclick: () => wrap.remove(), text: 'Отмена' }), h('button', { class: 'btn btn--primary', text: blank ? 'Выбрать упражнения' : 'Составить программу', onclick: () => { wrap.remove(); S.tab[c.id] = 'program'; render(); } })]);
     return;
   }
   if (!cur.share_token) {
@@ -1127,7 +1143,8 @@ async function shareSheet(c, btn) {
   const url = `${SHARE_ORIGIN}/c/${cur.share_token}`;
   sheet('Ссылка для клиента', h('div', { class: 'meso-box' },
     h('p', { class: 'muted', style: 'margin:0', text: 'По ссылке клиент видит программу на неделю и тренировку на сегодня. Анкеты, FMS и твоих заметок там нет. Правки в программе он увидит по этой же ссылке.' }),
-    rowsOf(c).length ? null : h('p', { class: 'flow-warn', text: 'Программа пока пустая: клиент откроет ссылку и ничего не увидит. Сначала добавь упражнения во вкладке «Программа».' }),
+    !ready ? h('p', { class: 'flow-warn', text: 'Программа пока пустая: клиент откроет ссылку и ничего не увидит. Сначала добавь упражнения во вкладке «Программа».' })
+      : blank ? h('p', { class: 'flow-warn', text: `Строки «${PICK_NAME}» клиент не увидит, сейчас их ${blank}.` }) : null,
     h('input', { class: 'input', value: url, readonly: true, onfocus: (e) => e.target.select() })),
   (wrap) => [
     h('button', { class: 'btn btn--ghost btn--danger', text: 'Выпустить новую ссылку', onclick: (e) => inlineConfirm(e.currentTarget.parentElement, {
@@ -1167,7 +1184,7 @@ function draftAgo(at) {
 // ---------- Подэкран «Запись тренировки»: результаты в зале ----------
 function tabLog(c) {
   const scheme = schemeOf(c);
-  const rows = rowsOf(c);
+  const rows = programOf(c);
   if (!rows.length) return emptyState('Программа ещё пустая', 'Добавь упражнения в программу, и здесь можно будет записывать веса и повторы на тренировке.', act('Составить программу', () => { S.tab[c.id] = 'program'; render(); }, true));
   const wi = weekInfo(c.start_date, today());
   const sel = S.logSel[c.id] ||= { week: Math.min(Math.max(wi.week, 1), WEEKS), workout: null, date: isoDate(today()) };
@@ -1224,7 +1241,8 @@ function tabLog(c) {
       }
     };
     const num = (key, label, props = {}) => {
-      const el = guard(h('input', { class: 'input num', inputmode: 'decimal', value: d[key], placeholder: props.ph ?? '', oninput: (e) => { d[key] = e.target.value.replace(',', '.'); update(); keep(); } }), numErr);
+      const isWhole = key === 'rir' || key === 'pain';
+      const el = guard(h('input', { class: 'input num', inputmode: isWhole ? 'numeric' : 'decimal', value: d[key], placeholder: props.ph ?? '', oninput: (e) => { d[key] = e.target.value.replace(',', '.'); update(); keep(); } }), isWhole ? wholeErr : numErr);
       numEls.push(el);
       if (key === 'reps') repsEls.set(r.id, el);
       return h('label', {}, h('span', { class: 'prow__lbl', text: label }), el);
@@ -1322,8 +1340,6 @@ const parseDayList = (str) => DAYS.filter((d) => String(str || '').toLowerCase()
 
 // Паттерн строки: выбранный тренером, иначе паттерн упражнения из библиотеки.
 const rowPattern = (c, r) => (c.meso || [])[r.meso - 1]?.row_patterns?.[r.id] || exOf(r)?.pattern || '';
-const PICK_NAME = 'Выбери упражнение';
-
 // Клиент после последнего сохранения: объект в замыкании мог устареть.
 const fresh = (c) => byId(S.data.clients, c.id) || c;
 async function saveMesoPatch(c, m, patch) {
@@ -1433,8 +1449,8 @@ function tabProgram(c) {
     workouts,
     weeksBlock(c, m),
     rows.length ? h('div', { class: 'next-step' },
-      h('p', { class: 'muted', text: sentTo(c) ? 'Клиент видит программу по своей ссылке, правки появятся у него сразу.' : 'Следующий шаг: отправь клиенту ссылку на программу.' }),
-      h('button', { class: `btn${sentTo(c) ? '' : ' btn--primary'}`, text: sentTo(c) ? 'Открыть ссылку клиента' : 'Отправить программу клиенту', onclick: (e) => shareSheet(c, e.currentTarget) })) : null);
+      h('p', { class: 'muted', text: sentTo(c) ? 'Клиент видит программу по своей ссылке, правки появятся у него сразу.' : programOf(c).length ? 'Следующий шаг: отправь клиенту ссылку на программу.' : 'Следующий шаг: выбери упражнения в строках. Пустые строки клиент не увидит.' }),
+      sentTo(c) || programOf(c).length ? h('button', { class: `btn${sentTo(c) ? '' : ' btn--primary'}`, text: sentTo(c) ? 'Открыть ссылку клиента' : 'Отправить программу клиенту', onclick: (e) => shareSheet(c, e.currentTarget) }) : null) : null);
 }
 
 // Баланс движений, как внизу листа «Мезоцикл».

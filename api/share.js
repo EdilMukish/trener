@@ -24,6 +24,13 @@ function num(v, min, max) {
   return n;
 }
 
+// «Запас» и «Боль» в базе целые числа: «1,5» база не примет.
+function whole(v) {
+  const n = num(v, 0, 10);
+  if (n !== null && !Number.isInteger(n)) throw new HttpError(400, 'Запас и боль записываются целыми числами от 0 до 10, например 2');
+  return n;
+}
+
 export default async function handler(req, res) {
   try {
     const url = new URL(req.url, 'http://x');
@@ -32,8 +39,10 @@ export default async function handler(req, res) {
       const body = await readBody(req);
       const c = await clientByToken(String(body.k || ''));
       if (!SELF.includes(c.format)) throw new HttpError(403, 'Результаты записывает тренер на тренировке. Если тренируетесь сами, напишите ему.');
-      const items = Array.isArray(body.rows) ? body.rows.slice(0, 20) : [];
-      if (!items.length) throw new HttpError(400, 'Нечего сохранять');
+      const items = (Array.isArray(body.rows) ? body.rows.slice(0, 20) : [])
+        // Пустую строку не пишем: она стёрла бы уже сохранённый результат за этот день.
+        .filter((it) => ['weight', 'reps', 'rir', 'pain', 'comment'].some((k) => it?.[k] !== undefined && it[k] !== null && it[k] !== ''));
+      if (!items.length) throw new HttpError(400, 'Нечего сохранять: впишите повторы хотя бы в одном упражнении');
       const date = String(body.date || '');
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < isoDaysAgo(8) || date > isoDaysAgo(-2)) throw new HttpError(400, 'Дату можно выбрать только за последнюю неделю');
       const week = num(body.week, 1, 12);
@@ -42,15 +51,18 @@ export default async function handler(req, res) {
       if (ids.length !== items.length) throw new HttpError(400, 'Тренер обновил программу. Обновите страницу, введённое сохранится.');
       const own = await sb(`plan_rows?client_id=eq.${c.id}&id=in.(${ids.join(',')})&select=id,name,workout`);
       const byId = Object.fromEntries(own.map((r) => [r.id, r]));
-      const out = [];
-      for (const it of items) {
+      // Сначала проверяем все строки, потом пишем: ошибка в третьей не должна оставить записанными первые две.
+      const records = items.map((it) => {
         const row = byId[it.plan_row_id];
         if (!row) throw new HttpError(400, 'Тренер обновил программу. Обновите страницу, введённое сохранится.');
-        const data = {
+        return {
           client_id: c.id, plan_row_id: row.id, name: row.name, workout: row.workout, week, date,
-          weight: num(it.weight, 0, 500), reps: num(it.reps, 0, 500), rir: num(it.rir, 0, 10), pain: num(it.pain, 0, 10),
+          weight: num(it.weight, 0, 500), reps: num(it.reps, 0, 500), rir: whole(it.rir), pain: whole(it.pain),
           comment: it.comment ? String(it.comment).slice(0, 500) : null, by_client: true,
         };
+      });
+      const out = [];
+      for (const data of records) {
         const saved = await sb('logs?on_conflict=plan_row_id,date', { method: 'POST', body: JSON.stringify(data), headers: { Prefer: 'return=representation,resolution=merge-duplicates' } });
         out.push(saved[0]);
       }
