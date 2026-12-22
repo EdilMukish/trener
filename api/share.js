@@ -66,7 +66,7 @@ export default async function handler(req, res) {
         const saved = await sb('logs?on_conflict=plan_row_id,date', { method: 'POST', body: JSON.stringify(data), headers: { Prefer: 'return=representation,resolution=merge-duplicates' } });
         out.push(saved[0]);
       }
-      return send(res, 200, { saved: out.length, logs: out.map(({ plan_row_id, name, date: d, week: w, weight, reps, rir, pain, comment }) => ({ plan_row_id, name, date: d, week: w, weight, reps, rir, pain, comment })) });
+      return send(res, 200, { saved: out.length, logs: out.map(({ plan_row_id, name, date: d, week: w, workout, weight, reps, rir, pain, comment }) => ({ plan_row_id, name, date: d, week: w, workout, weight, reps, rir, pain, comment })) });
     }
 
     const c = await clientByToken(String(url.searchParams.get('k') || ''));
@@ -74,7 +74,7 @@ export default async function handler(req, res) {
       c.scheme_id ? sb(`schemes?id=eq.${c.scheme_id}&select=meso,unload_weeks`) : [],
       sb(`plan_rows?client_id=eq.${c.id}&select=id,meso,workout,block,ord,exercise_id,name,sets,reps,tempo,rest,loads,note&order=ord.asc`),
       sb('warmups?select=kind,phase,name,dose,note,ord&order=ord.asc'),
-      sb(`logs?client_id=eq.${c.id}&date=gte.${isoDaysAgo(60)}&select=plan_row_id,name,date,week,weight,reps,rir,pain,comment&order=date.desc`),
+      sb(`logs?client_id=eq.${c.id}&date=gte.${isoDaysAgo(60)}&select=plan_row_id,name,date,week,workout,weight,reps,rir,pain,comment&order=date.desc`),
     ]);
     const exIds = [...new Set(rows.map((r) => r.exercise_id).filter(Boolean))];
     const ex = exIds.length ? await sb(`exercises?id=in.(${exIds.join(',')})&select=id,video`) : [];

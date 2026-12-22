@@ -2,14 +2,21 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 
-export const VERSION = 'v39'; // менять вместе с APP_VERSION в app.js
+export const VERSION = 'v40'; // менять вместе с APP_VERSION в app.js
 
 export function send(res, status, data) {
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
-  res.end(JSON.stringify(data));
+  const body = JSON.stringify(data);
+  // Ответ функции на Vercel ограничен 4,5 МБ, а журнал растёт: перед этим потолком ответ сжимаем.
+  if (Buffer.byteLength(body) > 3_000_000 && /\bgzip\b/.test(res.req?.headers['accept-encoding'] || '')) {
+    res.setHeader('Content-Encoding', 'gzip');
+    return res.end(gzipSync(body));
+  }
+  res.end(body);
 }
 
 function env(name) {
@@ -63,10 +70,21 @@ export async function sb(path, init = {}) {
   if (!r.ok) {
     const u = new URL(url);
     let msg = text;
-    try { const j = JSON.parse(text); msg = j.message || text; if (j.code === '42P01' || j.code === 'PGRST205') msg = 'В Supabase нет таблиц. Выполни schema.sql в SQL Editor.'; } catch { /* текст как есть */ }
+    try { const j = JSON.parse(text); msg = j.message || text; if (j.code === 'PGRST204') msg = 'В базе нет нового поля. Выполни файл schema.sql в Supabase → SQL Editor ещё раз.'; if (j.code === '42P01' || j.code === 'PGRST205') msg = 'В Supabase нет таблиц. Выполни schema.sql в SQL Editor.'; } catch { /* текст как есть */ }
     throw new HttpError(502, `Supabase ${r.status} (${u.pathname}): ${msg}`);
   }
   return text ? JSON.parse(text) : null;
+}
+
+// Supabase отдаёт за один запрос не больше Max rows (по умолчанию 1000), поэтому растущие таблицы читаем частями.
+// Читаем до пустой части: так не важно, какой предел стоит в настройках. Сортировка в path должна быть однозначной.
+export async function sbAll(path) {
+  const out = [];
+  for (;;) {
+    const part = await sb(`${path}&limit=1000&offset=${out.length}`);
+    if (!part.length) return out;
+    out.push(...part);
+  }
 }
 
 // ---------- Первичное заполнение из «Мастер-шаблона» ----------

@@ -1,7 +1,7 @@
 // Страница клиента: неделя и тренировка на сегодня. Только чтение.
 import {
   WEEKS, isoDate, fmtDay, toDate, weekInfo, mesoOf, wimOf, mesoInfo, weekMeta, planFor, fmtWeight,
-  weekSchedule, rowsFor, workoutsWithRows, dayName, weekday, weekStart, placeOf, targetReps, weightHint, isPlaceholder,
+  weekPlan, trainingDays, nextWorkout, rowsFor, workoutsWithRows, dayName, weekday, weekStart, placeOf, targetReps, weightHint, isPlaceholder,
 } from './logic.js';
 import { demoShare } from './demo.js';
 import { nameEn, nameRu, youtubeSearch } from './names-en.js';
@@ -58,15 +58,17 @@ function fail(msg) {
 function todayPlan(c, scheme, rows, now) {
   const wi = weekInfo(c.start_date, now);
   if (!wi.started || wi.finished) return { wi, item: null };
-  const sched = weekSchedule(c, scheme, rows, wi.week);
+  const logs = S.data.logs || [];
   const t = isoDate(now);
-  const exact = sched.find((s) => isoDate(s.date) === t);
-  if (exact) return { wi, week: wi.week, item: exact, isToday: true };
-  const next = sched.find((s) => isoDate(s.date) > t);
-  if (next) return { wi, week: wi.week, item: next, isToday: false };
+  const plan = weekPlan(c, scheme, rows, wi.week, logs, now);
+  const here = (x) => x.date && isoDate(x.date) === t;
+  // Уже отмечали сегодня — это та же тренировка; иначе следующая по очереди.
+  if (plan.some((x) => x.done && here(x))) return { wi, week: wi.week, item: { date: now, workout: nextWorkout(rows, logs, mesoOf(wi.week), t) }, isToday: true };
+  const next = plan.find((x) => !x.done && x.date);
+  if (next) return { wi, week: wi.week, item: next, isToday: here(next) };
   if (wi.week < WEEKS) {
-    const nsched = weekSchedule(c, scheme, rows, wi.week + 1);
-    if (nsched[0]) return { wi, week: wi.week + 1, item: nsched[0], isToday: false };
+    const [date] = trainingDays(c, scheme, wi.week + 1);
+    if (date) return { wi, week: wi.week + 1, item: { date, workout: nextWorkout(rows, logs, mesoOf(wi.week + 1)) }, isToday: false };
   }
   return { wi, week: wi.week, item: null };
 }
@@ -232,7 +234,8 @@ async function saveLogs(list, logWeek, btn) {
   if (!rows.length) return flash(btn, 'Впишите повторы хотя бы в одном упражнении');
   if (token === 'demo') {
     for (const d of rows) {
-      S.data.logs.unshift({ ...d, date: isoDate(new Date()), week: logWeek });
+      const row = list.find((r) => r.id === d.plan_row_id);
+      S.data.logs.unshift({ ...d, name: row.name, workout: row.workout, date: isoDate(new Date()), week: logWeek });
       delete S.drafts[d.plan_row_id];
     }
     cKeep();
@@ -311,7 +314,7 @@ function viewToday(c, scheme, rows, warmups, now) {
   const meso = mesoOf(week);
   const wos = workoutsWithRows(rows, meso);
   if (!wos.length) return preparing();
-  let workout = S.pick || tp.item?.workout || wos[0];
+  let workout = S.pick || tp.item?.workout || nextWorkout(rows, S.data.logs || [], meso);
   if (!wos.includes(workout)) workout = wos[0];
   const meta = weekMeta(c, scheme, week);
   const info = mesoInfo(c, scheme, meso);
@@ -347,11 +350,10 @@ function viewWeek(c, scheme, rows, now) {
   const wi = weekInfo(c.start_date, now);
   const week = S.weekView || wi.week;
   const meso = mesoOf(week);
-  const sched = weekSchedule(c, scheme, rows, week);
   const meta = weekMeta(c, scheme, week);
   const info = mesoInfo(c, scheme, meso);
   const t = isoDate(now);
-  const days = sched.length ? sched : workoutsWithRows(rows, meso).map((w) => ({ workout: w, date: null }));
+  const days = weekPlan(c, scheme, rows, week, S.data.logs || [], now);
   // «Открыть тренировку» ведёт на вкладку «Сегодня»: пока на текущий мезоцикл программы нет, открывать там нечего.
   const canOpen = workoutsWithRows(rows, mesoOf(wi.week)).length > 0;
   return h('div', {},
@@ -372,7 +374,7 @@ function viewWeek(c, scheme, rows, now) {
       return h('details', { class: `day${isToday ? ' is-today' : ''}`, open: isToday || null },
         h('summary', { class: 'day__head' },
           h('span', { class: 'day__title', text: `${d.date ? `${dayName(weekday(d.date))} ${fmtDay(d.date)} · ` : ''}${d.workout}` }),
-          h('span', { class: 'muted small', text: `${placeOf(c, meso, d.workout)} · ${list.length} упр.` })),
+          d.done ? chip('Выполнена', 'good') : h('span', { class: 'muted small', text: `${placeOf(c, meso, d.workout)} · ${list.length} упр.` })),
         h('div', { style: 'margin-top:8px' }, list.map((r) => {
           const p = planFor(r, week, c, scheme);
           return h('div', { class: 'wu' }, h('span', {}, r.block ? h('b', { text: `${r.block} ` }) : null, r.name),

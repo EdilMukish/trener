@@ -57,6 +57,7 @@ create table if not exists public.clients (
   share_token   text unique,                 -- ссылка для клиента: только его неделя, без анкеты
   parq          jsonb not null default '[]', -- 7 ответов: "Да" | "Нет" | null
   consent_date  date,
+  med_clearance date,                        -- допуск врача, если в PAR-Q есть «Да»
   fms           jsonb not null default '{}', -- {"1":{"l":2,"r":3,"pain":false}, ...}
   manual_flags  text[] not null default '{}',
   -- Программа (одна активная на клиента)
@@ -120,6 +121,8 @@ create table if not exists public.measurements (
 alter table public.clients add column if not exists format text not null default 'gym';
 alter table public.clients add column if not exists equipment text;
 alter table public.logs add column if not exists by_client boolean not null default false;
+alter table public.clients add column if not exists med_clearance date;
+notify pgrst, 'reload schema'; -- чтобы новые поля стали видны сразу
 
 -- Доступ только с сервера приложения (секретный ключ). Из браузера напрямую нельзя.
 alter table public.exercises    enable row level security;

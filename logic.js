@@ -205,9 +205,12 @@ export function rowWarnings(ex, flags, place) {
   return out;
 }
 
-export function parqStatus(parq = []) {
-  const answers = Array.from({ length: 7 }, (_, i) => parq[i] ?? null);
-  if (answers.some((a) => a === 'Да')) return { tone: 'bad', text: 'Есть ответ «Да»: нужен допуск врача' };
+export function parqStatus(parq = [], clearance = null) {
+  const answers = Array.from({ length: 7 }, (_, i) => parq?.[i] ?? null);
+  if (answers.some((a) => a === 'Да')) {
+    if (!clearance) return { tone: 'bad', text: 'Есть ответ «Да»: нужен допуск врача' };
+    return { tone: 'good', text: `Допуск от ${fmtDay(clearance)}.${toDate(clearance).getFullYear()}` };
+  }
   if (answers.every((a) => a === 'Нет')) return { tone: 'good', text: 'Можно тренироваться' };
   return { tone: 'muted', text: 'Отметь все 7 ответов' };
 }
@@ -223,8 +226,18 @@ export function setScore(log) {
   return w * (1 + (reps + rir) / 30);
 }
 
+const known = (v) => v !== null && v !== undefined && v !== '';
+// Запас учитываем, только если он записан у всех сравниваемых подходов: пустой значит «неизвестно», а не ноль.
+function scores(points) {
+  const withRir = points.every((p) => known(p.rir));
+  return points.map((p) => setScore({ weight: p.weight, reps: p.reps, rir: withRir ? p.rir : 0 }));
+}
+const delta = (a, b) => { const [x, y] = scores([a, b]); return (y - x) / x; };
+const bestFirst = (a, b) => ((b.weight > 0) - (a.weight > 0)) || delta(a, b) || (known(b.rir) - known(a.rir));
+
 // По каждому упражнению: точки по неделям, тренд и регресс.
-export function exerciseTrends(logs) {
+// Разгрузку с рабочими неделями не сравниваем, подходы с весом и без веса тоже: это разные шкалы.
+export function exerciseTrends(logs, isDeload = () => false) {
   const by = new Map();
   for (const l of logs) {
     const s = setScore(l);
@@ -232,34 +245,36 @@ export function exerciseTrends(logs) {
     const key = l.name;
     if (!by.has(key)) by.set(key, new Map());
     const m = by.get(key);
+    const point = { week: l.week, weight: Number(l.weight) || 0, reps: Number(l.reps) || 0, rir: l.rir, date: l.date, deload: isDeload(l.week) };
     const prev = m.get(l.week);
-    if (!prev || s > prev.score) m.set(l.week, { week: l.week, score: s, weight: Number(l.weight) || 0, reps: Number(l.reps) || 0, rir: l.rir, date: l.date });
+    if (!prev || bestFirst(prev, point) > 0) m.set(l.week, point);
   }
   const out = [];
   for (const [name, m] of by) {
     const pts = [...m.values()].sort((a, b) => a.week - b.week);
+    const work = pts.filter((p) => !p.deload);
+    const weighted = work.length ? work[work.length - 1].weight > 0 : false;
+    const same = work.filter((p) => (p.weight > 0) === weighted);
     let trend = null;
     let regress = false;
     let why = '';
-    if (pts.length >= 2) {
-      const a = pts[pts.length - 2].score;
-      const b = pts[pts.length - 1].score;
-      const d = (b - a) / a;
+    if (same.length >= 2) {
+      const d = delta(same[same.length - 2], same[same.length - 1]);
       trend = d > 0.015 ? 'up' : d < -0.015 ? 'down' : 'flat';
     }
-    if (pts.length >= 3) {
-      const [x, y, z] = pts.slice(-3).map((p) => p.score);
-      if (z < y && y < x) { regress = true; why = 'результат падает две недели подряд'; }
+    if (same.length >= 3) {
+      const [x, y, z] = same.slice(-3);
+      if (delta(x, y) < 0 && delta(y, z) < 0) { regress = true; why = 'результат падает две рабочие недели подряд'; }
     }
-    if (!regress && pts.length >= 2) {
-      const [p, q] = pts.slice(-2);
-      if (p.weight === q.weight && q.reps <= p.reps && p.rir !== null && q.rir !== null && Number(p.rir) - Number(q.rir) >= 2) {
+    if (!regress && same.length >= 2) {
+      const [p, q] = same.slice(-2);
+      if (p.weight === q.weight && q.reps <= p.reps && known(p.rir) && known(q.rir) && Number(p.rir) - Number(q.rir) >= 2) {
         regress = true; why = 'запас повторов упал при том же весе';
       }
     }
-    const first = pts[0].score;
-    const last = pts[pts.length - 1].score;
-    out.push({ name, pts, trend, regress, why, change: first ? (last - first) / first : 0 });
+    const change = same.length >= 2 ? delta(same[0], same[same.length - 1]) : null;
+    // line — только сравнимые точки, по ним рисуется график.
+    out.push({ name, pts, line: scores(same), trend, regress, why, change });
   }
   return out.sort((a, b) => a.name.localeCompare(b.name, 'ru'));
 }
@@ -284,12 +299,13 @@ export function clientStatus(client, scheme, logs, today = new Date(), rows = nu
   const lastDate = mine.reduce((m, l) => (!m || l.date > m ? l.date : m), null);
   const daysSince = lastDate ? daysBetween(lastDate, today) : null;
   const recentPain = mine.filter((l) => Number(l.pain) >= 4 && daysBetween(l.date, today) <= 14);
-  const trends = exerciseTrends(mine);
+  const trends = exerciseTrends(mine, (w) => isUnload(client, scheme, w));
   const regress = trends.filter((t) => t.regress);
   const up = trends.filter((t) => t.trend === 'up').length;
   const down = trends.filter((t) => t.trend === 'down').length;
   const alerts = [];
   if (!client.start_date) alerts.push({ tone: 'muted', text: 'Нет даты старта программы' });
+  if (!wi.finished && parqStatus(client.parq, client.med_clearance).tone === 'bad') alerts.push({ tone: 'bad', kind: 'parq', text: 'PAR-Q: нужен допуск врача' });
   // Программа есть, но не на текущий мезоцикл: клиенту нечего выполнять, пока блока нет.
   if (built?.size && wi.started && !wi.finished && !built.has(wi.meso)) alerts.push({ tone: 'bad', text: `Нет программы на мезоцикл ${wi.meso}` });
   if (wi.started && !wi.finished && (daysSince === null ? daysBetween(client.start_date, today) >= 5 : daysSince >= 5)) {
@@ -319,18 +335,55 @@ export function workoutsWithRows(rows, meso) {
   return WORKOUTS.filter((w) => rows.some((r) => r.meso === meso && r.workout === w));
 }
 
-// Расписание недели: дни из схемы по очереди получают тренировки T1, T2, …
-export function weekSchedule(client, scheme, rows, week) {
-  const meso = mesoOf(week);
-  const info = mesoInfo(client, scheme, meso);
-  const days = parseDays(info.days);
-  const wos = workoutsWithRows(rows, meso);
-  if (!days.length || !wos.length) return [];
+// Дни тренировок недели программы, по порядку дат.
+export function trainingDays(client, scheme, week) {
+  const days = parseDays(mesoInfo(client, scheme, mesoOf(week)).days);
+  if (!days.length) return [];
   const ws = weekStart(client.start_date, week);
   const w0 = weekday(ws);
-  return days
-    .map((d, i) => ({ day: d, date: addDays(ws, (d - w0 + 7) % 7), workout: wos[i % wos.length] }))
-    .sort((a, b) => a.date - b.date);
+  return days.map((d) => addDays(ws, (d - w0 + 7) % 7)).sort((a, b) => a - b);
+}
+
+// Расписание «по плану»: тренировки идут по очереди через весь мезоцикл, а не начинаются каждую неделю с T1.
+export function weekSchedule(client, scheme, rows, week) {
+  const wos = workoutsWithRows(rows, mesoOf(week));
+  if (!wos.length) return [];
+  const days = trainingDays(client, scheme, week);
+  return days.map((date, i) => ({ day: weekday(date), date, workout: wos[((wimOf(week) - 1) * days.length + i) % wos.length] }));
+}
+
+// Следующая тренировка: по кругу после последней отмеченной в этом мезоцикле, день недели не важен.
+// Если за date уже есть записи, это та же тренировка. Одна очередь и у тренера, и у клиента.
+export function nextWorkout(rows, logs, meso, date = null) {
+  const wos = workoutsWithRows(rows, meso);
+  const mine = logs.filter((l) => mesoOf(l.week) === meso && wos.includes(l.workout) && (!date || l.date <= date));
+  if (!mine.length) return wos[0] || null;
+  const day = mine.reduce((m, l) => (l.date > m ? l.date : m), '');
+  const done = new Set(mine.filter((l) => l.date === day).map((l) => l.workout));
+  let last = wos.findIndex((w, i) => done.has(w) && !done.has(wos[(i + 1) % wos.length]));
+  if (last < 0) last = wos.length - 1;
+  return day === date ? wos[last] : wos[(last + 1) % wos.length];
+}
+
+// Неделя клиента: что уже сделано, что и когда дальше, остальные тренировки блока без даты.
+export function weekPlan(client, scheme, rows, week, logs = [], today = new Date()) {
+  const meso = mesoOf(week);
+  const wos = workoutsWithRows(rows, meso);
+  if (!wos.length) return [];
+  const done = [];
+  for (const l of logs.filter((x) => x.week === week && wos.includes(x.workout)).sort((a, b) => String(a.date).localeCompare(String(b.date)))) {
+    if (!done.some((d) => isoDate(d.date) === l.date && d.workout === l.workout)) done.push({ workout: l.workout, date: toDate(l.date), done: true });
+  }
+  let next = [];
+  if (weekInfo(client.start_date, today).week === week) {
+    const days = trainingDays(client, scheme, week);
+    const from = isoDate(today);
+    const free = days.filter((d) => isoDate(d) >= from && !done.some((x) => isoDate(x.date) === isoDate(d))).slice(0, Math.max(0, days.length - done.length));
+    const first = wos.indexOf(nextWorkout(rows, logs, meso));
+    next = free.map((date, i) => ({ workout: wos[(first + i) % wos.length], date, done: false }));
+  }
+  const listed = new Set([...done, ...next].map((x) => x.workout));
+  return [...done, ...next, ...wos.filter((w) => !listed.has(w)).map((workout) => ({ workout, date: null, done: false }))];
 }
 
 export function rowsFor(rows, meso, workout) {

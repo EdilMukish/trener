@@ -4,12 +4,12 @@ import {
   isoDate, fmtDay, toDate, addDays, weekInfo, mesoOf, wimOf, weekStart, mesoInfo, weekMeta,
   planFor, fmtPlan, fmtWeight, targetReps, weightHint, fmsResult, activeFlags, rowWarnings, parqStatus,
   placeOk, equipOf, equipList, MUSCLES, musclesOf, exMatch, exerciseTrends, attendance, clientStatus, shortName, rowsFor, workoutsWithRows, daysBetween,
-  PICK_NAME, isPlaceholder,
+  PICK_NAME, isPlaceholder, isUnload, nextWorkout,
 } from './logic.js';
 import { demoApi } from './demo.js';
 import { nameEn, nameRu, youtubeSearch } from './names-en.js';
 
-const APP_VERSION = 'v39'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v40'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -415,6 +415,8 @@ const BAD_PW = 'Пароль не подошёл. Проверь расклад�
 // ---------- Сервер ----------
 async function api(op, payload = {}) {
   if (DEMO) return demoApi(() => S.data)(op, payload);
+  const write = op !== 'load';
+  if (write) { writes += 1; sending += 1; }
   let r;
   try {
     r = await fetch('/api/data', {
@@ -423,6 +425,7 @@ async function api(op, payload = {}) {
       body: JSON.stringify({ op, ...payload }),
     });
   } catch (err) { throw appError(op === 'load' ? 'load' : 'save', 0, err.message); }
+  finally { if (write) sending -= 1; }
   const data = await r.json().catch(() => ({}));
   if (r.status === 401) { logout(BAD_PW); throw new Error(BAD_PW); }
   if (!r.ok) throw appError(op === 'load' ? 'load' : 'save', r.status, data.error || `Ошибка ${r.status}`);
@@ -504,6 +507,7 @@ $('#lockForm').addEventListener('submit', async (e) => {
 async function boot(withSkeleton = false) {
   if (withSkeleton) { $('#app').hidden = false; $('#app').replaceChildren(...skPage().flat()); }
   S.data = await api('load');
+  loadedAt = Date.now();
   $('#lock').hidden = true;
   $('#app').hidden = false;
   if (DEMO && !$('.demo-bar')) $('#app').before(h('div', { class: 'demo-bar' }, h('span', { text: 'Демо: выдуманные клиенты, ничего не сохраняется.' }), h('a', { href: '/', text: 'Выйти из демо' })));
@@ -519,7 +523,42 @@ async function checkVersion() {
 }
 // iOS Safari включает :active только если на странице есть touchstart, без этого нажатия не анимируются
 document.addEventListener('touchstart', () => {}, { passive: true });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) checkVersion(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { checkVersion(); refresh(); } });
+window.addEventListener('focus', () => refresh());
+
+// ---------- Свежие данные ----------
+// Клиент отмечает тренировки со своего телефона: при возврате на вкладку и на главную берём данные заново.
+let writes = 0; // сколько раз кабинет что-то отправлял на сервер
+let sending = 0; // сколько отправок ещё не дошло
+let typed = false; // на экране есть ввод, который перерисовка могла бы стереть
+let loadedAt = 0;
+let refreshing = false;
+document.addEventListener('input', (e) => { if (e.target.closest?.('#app') && e.target.type !== 'search') typed = true; }, true);
+
+// Перерисовывать можно, только когда тренер ничего не печатает, не подтверждает и не ждёт ответа.
+function canRedraw() {
+  return !!S.data && !sending && !typed
+    && !document.querySelector('.sheet, .cal, .confirm-row__text, [aria-busy="true"]')
+    && !document.activeElement?.matches?.('#app input:not([type="search"]), #app textarea, #app select');
+}
+
+async function refresh() {
+  if (DEMO || refreshing || Date.now() - loadedAt < 5000 || !canRedraw()) return;
+  refreshing = true;
+  const mark = writes;
+  try {
+    const data = await api('load');
+    // Пока грузили, тренер мог что-то изменить или начать печатать: тогда оставляем как есть.
+    if (mark !== writes || !canRedraw()) return;
+    loadedAt = Date.now();
+    if (JSON.stringify(data) === JSON.stringify(S.data)) return;
+    // Раскрытые тренировки в журнале остаются раскрытыми.
+    const open = new Set([...document.querySelectorAll('#app details[open][data-key]')].map((d) => d.dataset.key));
+    S.data = data;
+    render(true); // без проявления: тренер ничего не нажимал, экран не должен мигать
+    for (const d of document.querySelectorAll('#app details[data-key]')) if (open.has(d.dataset.key)) d.open = true;
+  } catch { /* нет связи: остаются прежние данные */ } finally { refreshing = false; }
+}
 
 // ---------- Данные ----------
 const byId = (list, id) => list.find((x) => x.id === id);
@@ -535,12 +574,16 @@ const sentTo = (c) => !!c.share_token || S.data.logs.some((l) => l.client_id ===
 const today = () => new Date();
 
 // ---------- Маршруты ----------
-window.addEventListener('hashchange', render);
+window.addEventListener('hashchange', () => {
+  render();
+  if ((location.hash || '#/') === '#/') refresh();
+});
 function go(hash) { location.hash = hash; }
 
 let lastKey = '';
-function render() {
+function render(quiet = false) {
   if (!S.data) return;
+  typed = false;
   const app = $('#app');
   const [, view, id] = (location.hash || '#/').split('/');
   const c = view === 'c' ? byId(S.data.clients, id) : null;
@@ -555,7 +598,7 @@ function render() {
   window.scrollTo({ top: keep ? y : 0 });
   restoreFocus(app, fk);
   // Мягкая подмена вместо резкой: короткое проявление нового содержимого.
-  if (!first && !reduced()) {
+  if (!first && quiet !== true && !reduced()) {
     app.getAnimations().forEach((a) => a.cancel());
     app.animate([{ opacity: keep ? 0.55 : 0 }, { opacity: 1 }], { duration: keep ? 150 : 200, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' });
   }
@@ -760,6 +803,7 @@ function openClient(c, alert) {
   // В тексте комментария клиента могут быть любые слова, поэтому его узнаём по kind, а не по тексту.
   const about = !alert || alert.kind === 'note' ? '' : alert.text;
   if (alert?.kind === 'note' || /Боль|Регресс/.test(about)) S.tab[c.id] = 'history';
+  if (alert?.kind === 'parq') S.tab[c.id] = 'profile';
   if (/мезоцикл|Программа не/.test(about)) S.tab[c.id] = 'program';
   // Открываем на текущем мезоцикле; «Пора готовить мезоцикл N» — сразу на N.
   const next = about.match(/мезоцикл (\d)/);
@@ -1014,7 +1058,7 @@ function clientFlow(c, st) {
 
 // Главное из анкеты, что нужно на каждой тренировке: допуск, ограничения, FMS.
 function anketaBrief(c, flow) {
-  const ps = parqStatus(Array.from({ length: 7 }, (_, i) => (c.parq || [])[i] ?? null));
+  const ps = parqStatus(c.parq, c.med_clearance);
   const fms = fmsResult(c.fms);
   const flags = activeFlags(c);
   const asym = fms.rows.filter((x) => x.asym).length;
@@ -1051,8 +1095,8 @@ function viewClient(c) {
       st.started && !st.finished ? chip(`Неделя ${st.week} из ${WEEKS}, МЦ${st.meso}`) : null,
       !st.started && c.start_date ? chip(`Старт ${fmtDay(c.start_date)}`, 'info') : null,
       anketaBrief(c, flow),
-      // Комментарий клиента в пилюлю не кладём: он целиком виден в журнале.
-      st.alerts.filter((a) => a.kind !== 'note').map((a) => chip(a.text, a.tone === 'info' ? 'info' : a.tone))));
+      // Комментарий клиента в пилюлю не кладём: он целиком виден в журнале. PAR-Q уже показывает anketaBrief.
+      st.alerts.filter((a) => a.kind !== 'note' && a.kind !== 'parq').map((a) => chip(a.text, a.tone === 'info' ? 'info' : a.tone))));
   const active = sub ? sub.parent : tab;
   const tabs = tabKeys(h('nav', { class: 'tabs', role: 'tablist', 'aria-label': 'Разделы клиента' }, TABS.map(([id, name]) =>
     h('button', { class: `tab${active === id ? ' is-active' : ''}`, role: 'tab', 'aria-selected': String(active === id), text: name, onclick: () => open(id) }))));
@@ -1091,7 +1135,7 @@ function tabHistory(c) {
   const item = (s) => {
     const pain = Math.max(0, ...s.items.map((l) => Number(l.pain) || 0));
     const n = new Set(s.items.map((l) => l.name)).size;
-    return h('details', { class: 'sess' },
+    return h('details', { class: 'sess', 'data-key': `${s.date}|${s.workout || ''}` },
       h('summary', {},
         h('span', { class: 'sess__date num', text: fmtDay(s.date) }),
         h('span', { class: 'sess__main' },
@@ -1145,6 +1189,7 @@ async function shareSheet(c, btn) {
     h('p', { class: 'muted', style: 'margin:0', text: 'По ссылке клиент видит программу на неделю и тренировку на сегодня. Анкеты, FMS и твоих заметок там нет. Правки в программе он увидит по этой же ссылке.' }),
     !ready ? h('p', { class: 'flow-warn', text: 'Программа пока пустая: клиент откроет ссылку и ничего не увидит. Сначала добавь упражнения во вкладке «Программа».' })
       : blank ? h('p', { class: 'flow-warn', text: `Строки «${PICK_NAME}» клиент не увидит, сейчас их ${blank}.` }) : null,
+    parqStatus(cur.parq, cur.med_clearance).tone === 'bad' ? h('p', { class: 'flow-warn', text: 'В анкете есть ответ «Да», а допуск врача не отмечен. Получи допуск до того, как клиент начнёт тренироваться.' }) : null,
     h('input', { class: 'input', value: url, readonly: true, onfocus: (e) => e.target.select() })),
   (wrap) => [
     h('button', { class: 'btn btn--ghost btn--danger', text: 'Выпустить новую ссылку', onclick: (e) => inlineConfirm(e.currentTarget.parentElement, {
@@ -1190,7 +1235,8 @@ function tabLog(c) {
   const sel = S.logSel[c.id] ||= { week: Math.min(Math.max(wi.week, 1), WEEKS), workout: null, date: isoDate(today()) };
   const meso = mesoOf(sel.week);
   const wos = workoutsWithRows(rows, meso);
-  if (!wos.includes(sel.workout)) sel.workout = guessWorkout(c, sel.week, wos);
+  // Та же очередь, что видит клиент: по кругу после последней записанной.
+  if (!wos.includes(sel.workout)) sel.workout = nextWorkout(rows, logsOf(c), meso, sel.date);
   const info = mesoInfo(c, scheme, meso);
   const meta = weekMeta(c, scheme, sel.week);
   const list = rowsFor(rows, meso, sel.workout);
@@ -1305,12 +1351,6 @@ function tabLog(c) {
     list.length ? h('div', { class: 'sticky-save' }, h('button', { class: 'btn btn--primary', text: 'Сохранить тренировку', onclick: (e) => saveAll(e.currentTarget) })) : null);
 }
 
-
-// Какая тренировка следующая: первая, которой ещё нет в записях этой недели.
-function guessWorkout(c, week, wos) {
-  const done = new Set(logsOf(c).filter((l) => l.week === week).map((l) => l.workout));
-  return wos.find((w) => !done.has(w)) || wos[0];
-}
 
 async function swapExercise(r, name) {
   const ex = exByName(name);
@@ -1653,7 +1693,7 @@ function aiProgress(c) {
     ...aiBase(c),
     week: wi.week,
     program: progRows,
-    trends: exerciseTrends(logs).map((t) => ({ name: t.name, trend: t.trend, regress: t.regress ? t.why : null, changePct: Math.round(t.change * 100), points: t.pts.slice(-6).map((p) => ({ week: p.week, kg: p.weight, reps: p.reps, rir: p.rir })) })),
+    trends: exerciseTrends(logs, (w) => isUnload(c, schemeOf(c), w)).map((t) => ({ name: t.name, trend: t.trend, regress: t.regress ? t.why : null, changePct: t.change === null ? null : Math.round(t.change * 100), points: t.pts.slice(-6).map((p) => ({ week: p.week, kg: p.weight, reps: p.reps, rir: p.rir, unload: p.deload || undefined })) })),
     attendance: attendance(c, schemeOf(c), logs).filter((a) => a.week <= wi.week && a.plan).map((a) => ({ week: a.week, done: a.fact, plan: a.plan })),
     pains: logs.filter((l) => Number(l.pain) >= 1).slice(0, 10).map((l) => ({ name: l.name, week: l.week, pain: l.pain, comment: l.comment || '' })),
     measurements: S.data.measurements.filter((x) => x.client_id === c.id).map((x) => ({ date: x.date, weight: x.weight, waist: x.waist, hips: x.hips, chest: x.chest })),
@@ -1816,7 +1856,7 @@ function tabProgress(c) {
   const logs = logsOf(c);
   const wi = weekInfo(c.start_date, today());
   const att = attendance(c, scheme, logs);
-  const trends = exerciseTrends(logs);
+  const trends = exerciseTrends(logs, (w) => isUnload(c, scheme, w));
   const maxPlan = Math.max(1, ...att.map((a) => Math.max(a.plan, a.fact)));
   const doneWeeks = att.filter((a) => a.week <= Math.min(wi.week, WEEKS) && a.plan);
   const totalPlan = doneWeeks.reduce((s, a) => s + a.plan, 0);
@@ -1832,13 +1872,13 @@ function tabProgress(c) {
   const exList = trends.length ? trends.map((t) => {
     const last = t.pts[t.pts.length - 1];
     const tone = t.regress ? 'bad' : t.trend === 'up' ? 'good' : t.trend === 'down' ? 'bad' : 'muted';
-    const label = t.regress ? `Регресс: ${t.why}` : t.trend === 'up' ? '↑ растёт' : t.trend === 'down' ? '↓ ниже прошлой недели' : t.trend === 'flat' ? '= без изменений' : 'одна запись';
+    const label = t.regress ? `Регресс: ${t.why}` : t.trend === 'up' ? '↑ растёт' : t.trend === 'down' ? '↓ ниже прошлой рабочей недели' : t.trend === 'flat' ? '= без изменений' : t.pts.length > 1 ? 'пока не с чем сравнить' : 'одна запись';
     return h('div', { class: 'ex' },
       h('div', {},
         h('div', { class: 'ex__name', text: t.name }),
-        h('div', { class: 'ex__sub num', text: `Нед. ${last.week}: ${fmtWeight(last.weight)} × ${last.reps}${last.rir !== null && last.rir !== undefined ? `, запас ${last.rir}` : ''}${t.pts.length > 1 ? ` · ${t.change >= 0 ? '+' : ''}${Math.round(t.change * 100)}% с начала` : ''}` }),
+        h('div', { class: 'ex__sub num', text: `Нед. ${last.week}${last.deload ? ', разгрузка' : ''}: ${fmtWeight(last.weight)} × ${last.reps}${last.rir !== null && last.rir !== undefined ? `, запас ${last.rir}` : ''}${t.change !== null ? ` · ${t.change >= 0 ? '+' : ''}${Math.round(t.change * 100)}% с начала` : ''}` }),
         h('div', { style: 'margin-top:8px' }, chip(label, tone))),
-      spark(t.pts.map((p) => p.score), t.trend === 'down' || t.regress));
+      spark(t.line, t.trend === 'down' || t.regress));
   }) : emptyState('Записей пока нет', 'После первой сохранённой тренировки здесь появится рост силы по каждому упражнению.', act('Записать тренировку', () => { S.tab[c.id] = 'log'; render(); }, true));
 
   const pains = logs.filter((l) => Number(l.pain) >= 1).slice(0, 10);
@@ -1847,7 +1887,7 @@ function tabProgress(c) {
     bars,
     aiReviewCard(c),
     h('div', { class: 'section' }, h('h2', { class: 'h2', text: 'Сила по упражнениям' })),
-    h('p', { class: 'muted small', style: 'margin:-4px 0 8px', text: 'Расчётный максимум по весу, повторам и запасу. Регресс значит, что результат падает две недели подряд или запас упал при том же весе.' }),
+    h('p', { class: 'muted small', style: 'margin:-4px 0 8px', text: 'Расчётный максимум по весу, повторам и запасу. Разгрузочные недели не сравниваются. Регресс значит, что результат падает две рабочие недели подряд или запас упал при том же весе.' }),
     exList,
     pains.length ? h('div', {},
       h('div', { class: 'section' }, h('h2', { class: 'h2', text: 'Боль на тренировках' })),
@@ -1938,7 +1978,8 @@ function tabProfile(c) {
   const up = (patch) => save('clients', { id: c.id, ...patch });
   const num = (v) => (v === '' ? null : Number(String(v).replace(',', '.')));
   const parq = Array.from({ length: 7 }, (_, i) => (c.parq || [])[i] ?? null);
-  const ps = parqStatus(parq);
+  const ps = parqStatus(parq, c.med_clearance);
+  const hasYes = parq.includes('Да');
   const fms = fmsResult(c.fms);
   const auto = fms.flags;
 
@@ -1971,14 +2012,18 @@ function tabProfile(c) {
         ? 'Дома и удалённо клиент сам отмечает результаты по своей ссылке. Новые тренировки по умолчанию идут как «Дом».'
         : 'В зале результаты записываешь ты: вкладка «Журнал», кнопка «Записать тренировку».' }),
     ),
-    h('div', { class: 'section' }, h('h2', { class: 'h2', text: 'Скрининг PAR-Q' }), chip(ps.text, ps.tone)),
+    h('div', { class: 'section' }, h('h2', { class: 'h2', style: 'white-space:nowrap', text: 'Скрининг PAR-Q' }), chip(ps.text, ps.tone)),
     PARQ.map((q, i) => h('div', { class: 'q' }, h('span', { text: `${i + 1}. ${q}` }),
       h('div', { class: 'yn' }, ['Да', 'Нет'].map((v) => h('button', { class: parq[i] === v ? (v === 'Да' ? 'is-yes' : 'is-no') : '', text: v, onclick: async () => {
         parq[i] = parq[i] === v ? null : v;
         await up({ parq: [...parq] });
         render();
       } }))))),
-    h('div', { class: 'grid2', style: 'margin-top:8px' }, field('Согласие клиента получено (дата)', input(c.consent_date, (v) => up({ consent_date: v || null }), { type: 'date' }))),
+    h('div', { class: 'grid2', style: 'margin-top:8px' },
+      field('Согласие клиента получено (дата)', input(c.consent_date, (v) => up({ consent_date: v || null }), { type: 'date' })),
+      // Поля нет в базе, пока не выполнен schema.sql: говорим об этом, а не роняем сохранение.
+      !hasYes ? null : c.med_clearance === undefined && !DEMO ? h('p', { class: 'flow-warn', style: 'margin:0', text: 'Чтобы отметить допуск врача, выполни файл schema.sql в Supabase → SQL Editor ещё раз.' })
+        : field('Допуск врача (дата)', input(c.med_clearance, async (v) => { await up({ med_clearance: v || null }); render(); }, { type: 'date' }))),
 
     h('div', { class: 'section' }, h('h2', { class: 'h2', text: 'FMS' }),
       fms.total !== null ? chip(`${fms.total} из 21${fms.risk ? ' · повышенный риск' : ''}`, fms.risk ? 'warn' : 'good') : chip('Не заполнен', 'muted')),

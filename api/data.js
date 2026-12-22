@@ -1,9 +1,9 @@
 // POST /api/data — всё, что делает тренер. Вход по паролю (заголовок x-app-password).
-import { send, fail, checkPassword, readBody, sb, ensureSeed, token, HttpError } from './_lib.js';
+import { send, fail, checkPassword, readBody, sb, sbAll, ensureSeed, token, HttpError } from './_lib.js';
 
 // Какие поля можно менять в каждой таблице.
 const TABLES = {
-  clients: ['name', 'sex', 'age', 'height', 'weight', 'level', 'goal', 'contact', 'notes', 'format', 'equipment', 'archived', 'parq', 'consent_date', 'fms', 'manual_flags', 'scheme_id', 'start_date', 'meso', 'weeks', 'places', 'unload_factor', 'unload_minus_sets'],
+  clients: ['name', 'sex', 'age', 'height', 'weight', 'level', 'goal', 'contact', 'notes', 'format', 'equipment', 'archived', 'parq', 'consent_date', 'med_clearance', 'fms', 'manual_flags', 'scheme_id', 'start_date', 'meso', 'weeks', 'places', 'unload_factor', 'unload_minus_sets'],
   plan_rows: ['client_id', 'meso', 'workout', 'block', 'ord', 'exercise_id', 'name', 'sets', 'reps', 'tempo', 'rest', 'loads', 'note'],
   logs: ['client_id', 'plan_row_id', 'name', 'week', 'workout', 'date', 'weight', 'reps', 'rir', 'pain', 'comment'],
   measurements: ['client_id', 'date', 'weight', 'waist', 'hips', 'chest'],
@@ -36,13 +36,13 @@ export default async function handler(req, res) {
     if (op === 'load') {
       await ensureSeed();
       const [clients, schemes, exercises, warmups, plan_rows, logs, measurements] = await Promise.all([
-        sb('clients?select=*&order=name.asc'),
+        sbAll('clients?select=*&order=name.asc,id.asc'),
         sb('schemes?select=*&order=ord.asc'),
         sb('exercises?select=*&order=ord.asc,name.asc'),
         sb('warmups?select=*&order=ord.asc'),
-        sb('plan_rows?select=*&order=ord.asc'),
-        sb('logs?select=*&order=date.desc&limit=10000'),
-        sb('measurements?select=*&order=date.asc'),
+        sbAll('plan_rows?select=*&order=ord.asc,id.asc'),
+        sbAll('logs?select=*&order=date.desc,id.asc'),
+        sbAll('measurements?select=*&order=date.asc,id.asc'),
       ]);
       return send(res, 200, { clients, schemes, exercises, warmups, plan_rows, logs, measurements });
     }
