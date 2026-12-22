@@ -489,7 +489,9 @@ export function nextCycle(client, scheme, rows, logs) {
   const info = mesoInfo(client, scheme, from);
   const own = logs.filter(inCycle(client));
   // Дни недели и число тренировок остаются клиентскими, цели и запас берутся из схемы для МЦ1.
-  const meso = [{ ...(info.days ? { days: info.days } : {}), ...(info.per_week ? { per_week: info.per_week } : {}) }];
+  // Разминка и заминка, которые правил тренер, переходят вместе с упражнениями.
+  const prep = (client.meso || [])[from - 1]?.prep;
+  const meso = [{ ...(info.days ? { days: info.days } : {}), ...(info.per_week ? { per_week: info.per_week } : {}), ...(prep ? { prep } : {}) }];
   return {
     from,
     meso,

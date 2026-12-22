@@ -6,10 +6,11 @@ import {
   placeOk, equipOf, equipList, MUSCLES, musclesOf, exMatch, exerciseTrends, attendance, clientStatus, shortName, rowsFor, workoutsWithRows, daysBetween,
   PICK_NAME, isPlaceholder, isUnload, nextWorkout, trainingDays, weekday, dayName, inCycle, nextCycle, repsUnit, trainerContact,
 } from './logic.js';
+import { PREP_KINDS, prepFor, prepOptions, prepWarn, insertPrep } from './prep.js';
 import { demoApi } from './demo.js';
 import { nameEn, nameRu, youtubeSearch } from './names-en.js';
 
-const APP_VERSION = 'v44'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v45'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -32,6 +33,7 @@ const S = {
   fmt: '',          // фильтр по формату на главной
   tab: {},          // вкладка по клиенту
   meso: {},         // открытый мезоцикл по клиенту
+  prepOpen: new Set(), // раскрытые разминки и заминки
   logSel: {},       // выбор недели/тренировки в журнале
   allAlerts: false, // на главной показаны все клиенты с сигналами
   libQ: '',
@@ -1716,7 +1718,93 @@ function workoutBlock(c, m, w, list, flags) {
       select(PLACES, place, setPlace, { class: 'wo__place', label: `Где проходит ${w}` }),
       h('span', { class: 'spacer' }),
       h('button', { class: 'btn btn--small', text: 'Добавить упражнение', onclick: add })),
-    closed ? null : list.length ? list.map((r) => programRow(c, r, flags, place, list)) : h('div', { class: 'empty small', text: 'Упражнений нет. Если в этом мезоцикле такой тренировки нет, так и оставь.' }));
+    closed ? null : list.length ? [prepBlock(c, m, w, list, 'warmup', flags, place), list.map((r) => programRow(c, r, flags, place, list)), prepBlock(c, m, w, list, 'cooldown', flags, place)] : h('div', { class: 'empty small', text: 'Упражнений нет. Если в этом мезоцикле такой тренировки нет, так и оставь.' }));
+}
+
+// Разминка и заминка тренировки: подбираются сами, после первой правки список становится твоим.
+async function savePrep(c, m, w, kind, items) {
+  const prep = { ...((fresh(c).meso || [])[m - 1]?.prep || {}) };
+  prep[w] = { ...(prep[w] || {}) };
+  if (items) prep[w][kind] = items; else delete prep[w][kind];
+  await saveMesoPatch(c, m, { prep });
+  render();
+}
+function prepBlock(c, m, w, list, kind, flags, place) {
+  const title = PREP_KINDS.find(([k]) => k === kind)[1];
+  const { own, items } = prepFor(kind, c, m, w, list, flags, exOf);
+  const key = `${c.id}:${m}:${w}:${kind}`;
+  const about = own ? 'изменена тобой' : 'подобрана под упражнения';
+  return h('details', { class: 'wu-box prep', open: S.prepOpen.has(key) || null, ontoggle: (e) => { S.prepOpen[e.target.open ? 'add' : 'delete'](key); } },
+    h('summary', {}, h('b', { text: title }), h('span', { class: 'muted small', text: items.length ? `${items.length} упр., ${about}` : 'Убрана, клиент её не видит' })),
+    items.map((it, i) => {
+      const warn = prepWarn(kind, it.name, c, place, flags);
+      return h('button', { type: 'button', class: 'prep__item', 'aria-label': `Изменить: ${it.name}`, onclick: () => prepSheet(c, m, w, kind, items, i) },
+        h('span', { class: 'prep__name', text: it.name }), h('span', { class: 'muted small num', text: it.dose || '' }),
+        it.note ? h('span', { class: 'prep__note muted small', text: it.note }) : null,
+        warn ? h('span', { class: 'prep__note small warn', text: warn }) : null);
+    }),
+    h('div', { class: 'row prep__foot' },
+      h('button', { type: 'button', class: 'btn btn--small', text: 'Добавить упражнение', 'aria-label': `Добавить в список «${title}», ${w}`, onclick: () => prepPicker(c, m, w, kind, items, flags, place) }),
+      own ? h('button', { type: 'button', class: 'btn btn--ghost btn--small', text: 'Подобрать заново', onclick: async () => {
+        await savePrep(c, m, w, kind, null);
+        toast(`${title} подобрана заново`, false, { label: 'Отменить', run: () => savePrep(c, m, w, kind, items) });
+      } }) : null));
+}
+function prepSheet(c, m, w, kind, items, i) {
+  const it = { ...items[i] };
+  const own = prepFor(kind, c, m, w, rowsFor(rowsOf(c), m, w), activeFlags(c), exOf).own;
+  const name = guard(h('input', { class: 'input', value: it.name, oninput: (e) => { it.name = e.target.value; } }), (v) => (v.trim() ? '' : 'Впиши название'));
+  sheet('Упражнение', h('div', { class: 'meso-box' },
+    field('Название', name),
+    field('Сколько', h('input', { class: 'input', value: it.dose || '', placeholder: 'Например: по 10 на сторону', oninput: (e) => { it.dose = e.target.value; } })),
+    field('Подсказка, видит клиент', h('input', { class: 'input', value: it.note || '', placeholder: 'Например: без боли, дышать ровно', oninput: (e) => { it.note = e.target.value; } })),
+    h('div', { class: 'row' }, i > 0 ? h('button', { type: 'button', class: 'btn btn--small', text: 'Поднять выше', onclick: async (e) => {
+      const wrap = e.currentTarget.closest('.sheet');
+      const next = [...items];
+      [next[i - 1], next[i]] = [{ ...it, name: it.name.trim() || items[i].name }, next[i - 1]];
+      try { await savePrep(c, m, w, kind, next); wrap.remove(); } catch (err) { showError(err); }
+    } }) : null,
+    h('button', { type: 'button', class: 'btn btn--danger btn--small', text: 'Убрать из списка', onclick: async (e) => {
+      const wrap = e.currentTarget.closest('.sheet');
+      try {
+        await savePrep(c, m, w, kind, items.filter((_, k) => k !== i));
+        wrap.remove();
+        toast(`«${items[i].name}» убрано`, false, { label: 'Отменить', run: () => savePrep(c, m, w, kind, own ? items : null) });
+      } catch (err) { showError(err); }
+    } }))),
+  (wrap) => [
+    h('button', { type: 'button', class: 'btn btn--ghost', text: 'Отмена', onclick: () => wrap.remove() }),
+    h('button', { type: 'button', class: 'btn btn--primary', text: 'Сохранить', onclick: async () => {
+      if (!checkFields([name])) return;
+      const next = { ...it, name: it.name.trim(), dose: (it.dose || '').trim(), note: (it.note || '').trim() };
+      try { await savePrep(c, m, w, kind, items.map((x, k) => (k === i ? next : x))); wrap.remove(); } catch (err) { showError(err); }
+    } })]);
+}
+function prepPicker(c, m, w, kind, items, flags, place) {
+  const list = h('div', { class: 'picklist' });
+  const q = h('input', { class: 'input', type: 'search', placeholder: 'Например: растяжка или мостик' });
+  let wrap;
+  const add = async (it) => {
+    const next = insertPrep(kind, items, it);
+    try { await savePrep(c, m, w, kind, next); } catch (err) { return showError(err); }
+    wrap.remove();
+    toast(`Добавлено: ${it.name}`);
+    if (!it.dose) prepSheet(c, m, w, kind, next, next.indexOf(it)); // своё: сразу вписать, сколько делать
+  };
+  const draw = () => {
+    const term = q.value.trim();
+    const found = prepOptions(kind, items, c, place, flags).filter((x) => norm(`${x.name} ${x.phase}`).includes(norm(term)));
+    list.replaceChildren(...[
+      found.map(({ warn, ...x }) => h('button', { type: 'button', class: 'pickitem', onclick: () => add(x) },
+        h('span', { class: 'pickitem__name', text: x.name }), h('span', { class: 'pickitem__meta', text: `${x.phase}, ${x.dose}` }),
+        warn ? h('span', { class: 'small warn', text: warn }) : null)),
+      !found.length && !term ? h('p', { class: 'muted', text: 'Все готовые упражнения уже в списке. Впиши своё название.' }) : null,
+      term ? h('button', { type: 'button', class: 'btn btn--small', style: 'justify-self:start', text: `Вписать как есть: «${term}»`, onclick: () => add({ phase: 'Своё', name: term, dose: '', note: '' }) }) : null].flat().filter(Boolean));
+  };
+  q.addEventListener('input', draw);
+  draw();
+  wrap = sheet(kind === 'warmup' ? 'Добавить в разминку' : 'Добавить в заминку', h('div', { class: 'meso-box' }, field('Найти или вписать своё', q), list),
+    (x) => [h('button', { type: 'button', class: 'btn btn--ghost', text: 'Закрыть', onclick: () => x.remove() })]);
 }
 
 function nextBlock(b) {
@@ -1839,6 +1927,9 @@ async function copyMeso(c, from, to) {
   const rp = { ...(cm[to - 1]?.row_patterns || {}) };
   out.forEach((r, i) => { if (srcRp[src[i].id]) rp[r.id] = srcRp[src[i].id]; });
   if (Object.keys(srcRp).length) await saveMesoPatch(c, to, { row_patterns: rp, ...(cm[from - 1]?.split ? { split: cm[from - 1].split } : {}) });
+  // Свою разминку и заминку переносим только туда, где в новом мезоцикле их ещё не правили.
+  const srcPrep = cm[from - 1]?.prep;
+  if (srcPrep) await saveMesoPatch(c, to, { prep: { ...srcPrep, ...(cm[to - 1]?.prep || {}) } });
   const places = JSON.parse(JSON.stringify(c.places || {}));
   if (places[from]) { places[to] = { ...places[from] }; await save('clients', { id: c.id, places }, true); }
   toast(`Скопировано: ${out.length}`);

@@ -637,3 +637,10 @@ a.back { text-decoration: none; }
 .ask { min-height: 44px; text-decoration: none; justify-self: start; align-self: flex-start; }
 .ex-card a.ask { color: var(--ink); }
 .contact-box { display: grid; gap: 8px; margin-top: 24px; max-width: 540px; }
+.prep { margin: 0 0 8px; padding: 0 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.prep > summary { flex-wrap: wrap; gap: 0 12px; padding: 8px 0; }
+.prep__item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; width: 100%; min-height: 44px; padding: 12px 0; text-align: left; border-top: 1px solid var(--line); }
+.prep__name { font-weight: 600; }
+.prep__note { grid-column: 1 / -1; }
+.prep__foot { padding: 12px 0; border-top: 1px solid var(--line); }
+@media (hover: hover) { .prep__item:hover .prep__name { color: var(--blue); } }

@@ -1,7 +1,8 @@
 // Демо-режим: выдуманные клиенты в памяти браузера, без пароля и без базы.
 // Тренер: /?demo   Клиент: /c/demo
 // Ничего не сохраняется: после перезагрузки всё как было.
-import { isoDate, weekSchedule, rowsFor, mesoOf } from './logic.js';
+import { isoDate, weekSchedule, rowsFor, mesoOf, activeFlags } from './logic.js';
+import { allPrep } from './prep.js';
 
 let demoSeq = 0;
 const demoId = (p) => `${p}-${(++demoSeq).toString(36)}-demo`;
@@ -166,7 +167,7 @@ export async function demoShare() {
     client: { ...client, first_name: name.split(' ')[0], self_log: true },
     scheme: { meso: scheme.meso, unload_weeks: scheme.unload_weeks },
     rows: all.plan_rows.filter((r) => r.client_id === c.id).map(({ exercise_id, ...r }) => ({ ...r, video: null })),
-    warmups: all.warmups,
+    prep: allPrep(c, all.plan_rows.filter((r) => r.client_id === c.id), activeFlags(c), (r) => all.exercises.find((e) => e.id === r.exercise_id)),
     logs: all.logs.filter((l) => l.client_id === c.id),
   };
 }

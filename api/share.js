@@ -2,6 +2,8 @@
 // GET: программа, недели и недавние результаты (без анкеты и данных о здоровье).
 // POST: клиент, который тренируется дома или удалённо, сам отмечает результаты своей тренировки.
 import { send, fail, sb, readBody, HttpError } from './_lib.js';
+import { activeFlags } from '../logic.js';
+import { allPrep } from '../prep.js';
 
 const UUID = /^[0-9a-f-]{36}$/i;
 const SELF = ['home', 'remote'];
@@ -14,7 +16,8 @@ async function clientByToken(k) {
   if (!/^[A-Za-z0-9_-]{16,64}$/.test(k)) throw new HttpError(404, 'Ссылка не найдена или больше не работает. Попросите у тренера новую.');
   const found = await sb(`clients?share_token=eq.${k}&archived=is.false&select=*`);
   if (!found[0]) throw new HttpError(404, 'Ссылка не найдена или больше не работает. Попросите у тренера новую.');
-  return only(CLIENT_FIELDS)(found[0]);
+  // flags нужны только здесь, чтобы подобрать разминку: в ответ клиенту они не попадают.
+  return { ...only(CLIENT_FIELDS)(found[0]), flags: activeFlags(found[0]) };
 }
 
 function isoDaysAgo(n) {
@@ -74,22 +77,22 @@ export default async function handler(req, res) {
     }
 
     const c = await clientByToken(String(url.searchParams.get('k') || ''));
-    const [schemes, rows, warmups, logs] = await Promise.all([
+    const [schemes, rows, logs] = await Promise.all([
       c.scheme_id ? sb(`schemes?id=eq.${c.scheme_id}&select=meso,unload_weeks`) : [],
       sb(`plan_rows?client_id=eq.${c.id}&select=id,meso,workout,block,ord,exercise_id,name,sets,reps,tempo,rest,loads,note&order=ord.asc`),
-      sb('warmups?select=kind,phase,name,dose,note,ord&order=ord.asc'),
       sb(`logs?client_id=eq.${c.id}&date=gte.${isoDaysAgo(60)}&select=*&order=date.desc`),
     ]);
     const contact = await sb('settings?select=contact').then((r) => r[0]?.contact, () => null); // не задан или таблицы ещё нет
     const exIds = [...new Set(rows.map((r) => r.exercise_id).filter(Boolean))];
-    const ex = exIds.length ? await sb(`exercises?id=in.(${exIds.join(',')})&select=id,video`) : [];
+    const ex = exIds.length ? await sb(`exercises?id=in.(${exIds.join(',')})&select=id,video,pattern,equipment`) : [];
     const video = Object.fromEntries(ex.filter((e) => e.video).map((e) => [e.id, e.video]));
-    const { id, scheme_id, name, ...client } = c;
+    const exById = Object.fromEntries(ex.map((e) => [e.id, e]));
+    const { id, scheme_id, name, flags, ...client } = c;
     send(res, 200, {
       client: { ...client, first_name: String(name || '').split(/\s+/)[0], self_log: SELF.includes(c.format) },
       scheme: schemes[0] || null,
       rows: rows.map(({ exercise_id, ...r }) => ({ ...r, video: video[exercise_id] || null })),
-      warmups,
+      prep: allPrep(c, rows, flags, (r) => exById[r.exercise_id]),
       // Телефон или @имя тренера для кнопки «Написать тренеру». Не задано — клиент сам выберет чат.
       trainer: String(contact || process.env.TRAINER_CONTACT || '').trim(),
       logs: logs.map(only(LOG_FIELDS)),
