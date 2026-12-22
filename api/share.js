@@ -1,12 +1,11 @@
 // /api/share?k=… — страница клиента по его личной ссылке.
 // GET: программа, недели и недавние результаты (без анкеты и данных о здоровье).
-// POST: клиент, который тренируется дома или удалённо, сам отмечает результаты своей тренировки.
+// POST: клиент, который тренируется не в зале, сам отмечает результаты своей тренировки.
 import { send, fail, sb, readBody, HttpError } from './_lib.js';
-import { activeFlags } from '../logic.js';
+import { activeFlags, selfLogs } from '../logic.js';
 import { allPrep } from '../prep.js';
 
 const UUID = /^[0-9a-f-]{36}$/i;
-const SELF = ['home', 'remote'];
 // Что из карточки нужно странице клиента: анкета и здоровье наружу не уходят.
 const CLIENT_FIELDS = ['id', 'name', 'format', 'equipment', 'start_date', 'scheme_id', 'meso', 'weeks', 'places', 'unload_factor', 'unload_minus_sets', 'cycle'];
 const LOG_FIELDS = ['plan_row_id', 'name', 'date', 'week', 'workout', 'weight', 'reps', 'rir', 'pain', 'comment', 'cycle'];
@@ -45,7 +44,7 @@ export default async function handler(req, res) {
     if (req.method === 'POST') {
       const body = await readBody(req);
       const c = await clientByToken(String(body.k || ''));
-      if (!SELF.includes(c.format)) throw new HttpError(403, 'Результаты записывает тренер на тренировке. Если тренируетесь сами, напишите ему.');
+      if (!selfLogs(c)) throw new HttpError(403, 'Результаты записывает тренер на тренировке. Если тренируетесь сами, напишите ему.');
       const items = (Array.isArray(body.rows) ? body.rows.slice(0, 20) : [])
         // Пустую строку не пишем: она стёрла бы уже сохранённый результат за этот день.
         .filter((it) => ['weight', 'reps', 'rir', 'pain', 'comment'].some((k) => it?.[k] !== undefined && it[k] !== null && it[k] !== ''));
@@ -89,7 +88,7 @@ export default async function handler(req, res) {
     const exById = Object.fromEntries(ex.map((e) => [e.id, e]));
     const { id, scheme_id, name, flags, ...client } = c;
     send(res, 200, {
-      client: { ...client, first_name: String(name || '').split(/\s+/)[0], self_log: SELF.includes(c.format) },
+      client: { ...client, first_name: String(name || '').split(/\s+/)[0], self_log: selfLogs(c) },
       scheme: schemes[0] || null,
       rows: rows.map(({ exercise_id, ...r }) => ({ ...r, video: video[exercise_id] || null })),
       prep: allPrep(c, rows, flags, (r) => exById[r.exercise_id]),

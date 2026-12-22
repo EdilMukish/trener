@@ -51,7 +51,7 @@ create table if not exists public.clients (
   goal          text,
   contact       text,
   notes         text,
-  format        text not null default 'gym',  -- gym (в зале) | home (дома) | remote (удалённо)
+  format        text not null default 'gym',  -- gym (в зале) | home (дома) | outdoor (на площадке) | remote (удалённо)
   equipment     text,                         -- инвентарь дома
   archived      boolean not null default false,
   share_token   text unique,                 -- ссылка для клиента: только его неделя, без анкеты

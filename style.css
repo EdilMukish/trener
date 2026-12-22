@@ -387,6 +387,8 @@ label > .field__err { display: block; margin-top: 4px; }
 .yn button.is-no { background: var(--good-soft); border-color: #b3dcc3; color: var(--good); }
 .fms { display: grid; grid-template-columns: 1fr 62px 62px 52px 46px; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .fms .input { min-height: 44px; text-align: center; padding: 8px; }
+.fms .fms__one { grid-column: span 2; }
+@media (max-width: 479.98px) { .fms { grid-template-columns: minmax(0, 1fr) 52px 52px 32px 44px; gap: 6px; } .fms > span:first-child { overflow-wrap: anywhere; } }
 .fms__adv { grid-column: 1 / -1; font-size: 12px; color: var(--muted); margin-top: -4px; }
 .check { display: inline-flex; gap: 8px; align-items: center; padding: 8px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 999px; font-weight: 500; min-height: 44px; }
 .check input { accent-color: var(--blue); width: 18px; height: 18px; }
@@ -644,3 +646,9 @@ a.back { text-decoration: none; }
 .prep__note { grid-column: 1 / -1; }
 .prep__foot { padding: 12px 0; border-top: 1px solid var(--line); }
 @media (hover: hover) { .prep__item:hover .prep__name { color: var(--blue); } }
+/* Пять форматов на телефоне не помещаются в одну строку: вместо общей плашки отдельные кнопки. */
+@media (max-width: 479.98px) {
+  .seg--filter { display: flex; background: none; padding: 0; gap: 8px; border-radius: 0; }
+  .seg--filter button { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+  .seg--filter button.is-active { background: var(--ink); color: var(--surface); box-shadow: none; }
+}

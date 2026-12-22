@@ -10,7 +10,7 @@ import { PREP_KINDS, prepFor, prepOptions, prepWarn, insertPrep } from './prep.j
 import { demoApi } from './demo.js';
 import { nameEn, nameRu, youtubeSearch } from './names-en.js';
 
-const APP_VERSION = 'v45'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v46'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -853,7 +853,7 @@ function viewHome() {
         h('button', { class: 'btn btn--primary btn--small', onclick: newClientSheet, text: 'Добавить клиента' }))),
     h('label', { class: 'field', style: 'margin-bottom:8px' }, h('span', { text: 'Найти клиента' }),
       h('input', { class: 'input', type: 'search', placeholder: 'Имя или цель, например «похудение»', value: S.q, oninput: (e) => { S.q = e.target.value; S.page = 1; rerenderList(); }, id: 'search' })),
-    h('div', { class: 'seg', style: 'margin-bottom:8px' }, [['', 'Все'], ...CLIENT_FORMATS.map((f) => [f.id, f.label])].map(([id, t]) =>
+    h('div', { class: 'seg seg--filter', style: 'margin-bottom:8px' }, [['', 'Все'], ...CLIENT_FORMATS.map((f) => [f.id, f.label])].map(([id, t]) =>
       h('button', { class: S.fmt === id ? 'is-active' : '', text: ((n) => `${t}${id && n ? ` · ${n}` : ''}`)(clients.filter((c) => formatOf(c).id === id).length), onclick: () => { S.fmt = id; S.page = 1; render(); } }))),
     h('div', { id: 'list' }, list),
     S.showArchived ? null : contactBox(),
@@ -2288,9 +2288,9 @@ function tabProfile(c) {
         field('Цель', input(c.goal, (v) => up({ goal: v })))),
       h('div', { class: 'grid2' },
         field('Где тренируется', select(CLIENT_FORMATS.map((f) => [f.id, f.label]), formatOf(c).id, async (v) => { await up({ format: v }); render(); })),
-        field('Инвентарь дома', input(c.equipment, (v) => up({ equipment: v }), { placeholder: 'Гантели 2×8 кг, резинки, турник' }))),
+        field(c.format === 'outdoor' ? 'Свой инвентарь' : 'Инвентарь дома', input(c.equipment, (v) => up({ equipment: v }), { placeholder: 'Гантели 2×8 кг, резинки, турник' }))),
       h('p', { class: 'muted small', style: 'margin:0', text: selfLogs(c)
-        ? 'Дома и удалённо клиент сам отмечает результаты по своей ссылке. Новые тренировки по умолчанию идут как «Дом».'
+        ? `Клиент сам отмечает результаты по своей ссылке. Новые тренировки по умолчанию идут как «${formatOf(c).place}».`
         : 'В зале результаты записываешь ты: вкладка «Журнал», кнопка «Записать тренировку».' }),
     ),
     h('div', { class: 'section' }, h('h2', { class: 'h2', style: 'white-space:nowrap', text: 'Скрининг PAR-Q' }), chip(ps.text, ps.tone)),
@@ -2311,8 +2311,9 @@ function tabProfile(c) {
     h('div', { class: 'fms small muted' }, h('span', { text: 'Тест' }), h('span', { text: 'Левая' }), h('span', { text: 'Правая' }), h('span', { text: 'Итог' }), h('span', { text: 'Боль' })),
     fms.rows.map((t) => h('div', { class: 'fms' },
       h('span', { class: 'small', text: `${t.n}. ${t.name}` }),
-      h('input', { class: 'input num', inputmode: 'numeric', value: t.l ?? '', 'aria-label': `${t.name}: левая`, onchange: (e) => setFms(t.n, { l: e.target.value === '' ? null : Number(e.target.value) }) }),
-      t.sides ? h('input', { class: 'input num', inputmode: 'numeric', value: t.r ?? '', 'aria-label': `${t.name}: правая`, onchange: (e) => setFms(t.n, { r: e.target.value === '' ? null : Number(e.target.value) }) }) : h('span', { class: 'muted', text: '—' }),
+      // У теста без сторон (присед, отжимание) один балл: общая ячейка на обе колонки, хранится в l.
+      h('input', { class: `input num${t.sides ? '' : ' fms__one'}`, inputmode: 'numeric', value: t.l ?? '', 'aria-label': `${t.name}: ${t.sides ? 'левая' : 'балл'}`, onchange: (e) => setFms(t.n, { l: e.target.value === '' ? null : Number(e.target.value) }) }),
+      t.sides ? h('input', { class: 'input num', inputmode: 'numeric', value: t.r ?? '', 'aria-label': `${t.name}: правая`, onchange: (e) => setFms(t.n, { r: e.target.value === '' ? null : Number(e.target.value) }) }) : null,
       h('b', { class: 'num', style: 'text-align:center', text: t.score ?? '—' }),
       t.pain !== undefined && FMS_TESTS.find((x) => x.n === t.n).pain
         ? h('label', { class: 'hit44' }, h('input', { type: 'checkbox', checked: t.pain, 'aria-label': `Боль: ${FMS_TESTS.find((x) => x.n === t.n).pain}`, style: 'accent-color:var(--bad);width:22px;height:22px;margin:0', onchange: (e) => setFms(t.n, { pain: e.target.checked }) }))
