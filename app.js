@@ -10,7 +10,7 @@ import { PREP_KINDS, prepFor, prepOptions, prepWarn, insertPrep } from './prep.j
 import { demoApi } from './demo.js';
 import { nameEn, nameRu, youtubeSearch, nameHas, norm } from './names-en.js';
 
-const APP_VERSION = 'v47'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v48'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 

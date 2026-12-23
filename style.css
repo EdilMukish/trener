@@ -161,9 +161,8 @@ label > .field__err { display: block; margin-top: 4px; }
 .lock__sub { color: var(--muted); margin: 0 0 16px; font-size: 16px; }
 
 /* ---------- Каркас ---------- */
-/* Каркас на всю ширину окна; контент ограничен var(--vp-wide) боковыми полями. Шапка и вкладки тянутся до краёв. */
+/* Каркас на всю ширину окна; шапка, вкладки и содержимое ограничены var(--vp-wide) одними боковыми полями. */
 .app { --gutter: max(16px, calc((100vw - var(--vp-wide)) / 2)); width: 100%; padding: calc(var(--safe-top) + 12px) var(--gutter) calc(var(--safe-bottom) + 48px); }
-.app > .top { margin-inline: calc(16px - var(--gutter)); }
 .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0 16px; }
 .top__right { display: flex; gap: 8px; align-items: center; position: relative; }
 /* Крайняя «призрачная» кнопка выровнена текстом по краю контента, а не своим отступом */
