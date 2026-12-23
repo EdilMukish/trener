@@ -676,21 +676,14 @@ a.back { text-decoration: none; }
   .seg--filter button.is-active { background: var(--ink); color: var(--surface); box-shadow: none; }
 }
 
-/* ---------- Первые шаги: тренер на главной, клиент на своей странице ---------- */
-.guide { display: grid; gap: 12px; margin-bottom: 8px; }
-.guide__head { display: flex; align-items: center; gap: 12px; }
-.guide__head .btn { margin: -8px -12px -8px auto; }
-.guide__list { list-style: none; margin: 0; padding: 0; }
-.guide__step { display: grid; grid-template-columns: 28px 1fr auto; gap: 4px 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
-.guide__mark { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--line-strong); font-size: 14px; color: var(--muted); }
-.guide__step.is-now .guide__mark { border-color: var(--blue); color: var(--blue); font-weight: 600; }
-.guide__step.is-done .guide__mark { border-color: var(--good-soft); background: var(--good-soft); color: var(--good); }
-.guide__step.is-done b { font-weight: 400; color: var(--muted); }
-.guide__text b, .guide__text .muted { display: block; }
-.guide__again, .intro__again { display: flex; margin: 16px auto 0; }
-.intro { display: grid; gap: 12px; margin: 16px 0; }
-.intro ul { margin: 0; padding-left: 20px; display: grid; gap: 8px; }
-@media (max-width: 479px) {
-  .guide__step { grid-template-columns: 28px 1fr; }
-  .guide__step > .btn { grid-column: 2; justify-self: start; margin-top: 4px; }
-}
+/* ---------- Тренажёр: подсветка настоящей кнопки и подсказка рядом ---------- */
+.tour { position: fixed; inset: 0; z-index: 70; pointer-events: none; opacity: 0; }
+.tour.is-on { opacity: 1; transition: opacity var(--motion-200) var(--ease-out); }
+.tour__spot { position: fixed; border-radius: 16px; box-shadow: 0 0 0 2px var(--surface), 0 0 0 5px var(--blue), 0 0 0 200vmax rgba(22, 24, 29, .5); }
+.tour__bubble { position: fixed; width: min(320px, calc(100vw - 24px)); padding: 16px 16px 8px; background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow); }
+.tour.is-on .tour__bubble { pointer-events: auto; }
+.tour__text { margin: 0; font-weight: 500; text-wrap: pretty; }
+.tour__foot { display: flex; align-items: center; gap: 8px; margin-top: 8px; min-height: 44px; }
+.tour__count { flex: 1; color: var(--muted); font-size: 14px; }
+.tour__foot .btn--ghost:has(+ [hidden]) { margin-right: -16px; }
+.tour-again { display: flex; margin: 16px auto 0; }

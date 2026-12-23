@@ -8,9 +8,10 @@ import {
 } from './logic.js';
 import { PREP_KINDS, prepFor, prepOptions, prepWarn, insertPrep } from './prep.js';
 import { demoApi } from './demo.js';
+import { runTour } from './tour.js';
 import { nameEn, nameRu, youtubeSearch, nameHas, norm } from './names-en.js';
 
-const APP_VERSION = 'v50'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v51'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -519,8 +520,10 @@ async function boot(withSkeleton = false) {
   loadedAt = Date.now();
   $('#lock').hidden = true;
   $('#app').hidden = false;
-  if (DEMO && !$('.demo-bar')) $('#app').before(h('div', { class: 'demo-bar' }, h('span', { text: 'Демо: выдуманные клиенты, ничего не сохраняется.' }), h('a', { href: '/', text: 'Выйти из демо' })));
+  if (DEMO && !$('.demo-bar')) $('#app').before(h('div', { class: 'demo-bar' }, h('span', { text: TOUR ? 'Тренажёр: учебные данные, ничего не сохраняется.' : 'Демо: выдуманные клиенты, ничего не сохраняется.' }), h('a', { href: '/', text: TOUR ? 'Выйти' : 'Выйти из демо' })));
+  if (TOUR && location.hash.length > 2) history.replaceState(null, '', location.pathname + location.search);
   render();
+  if (TOUR) startTour(); else offerTour();
 }
 
 // Новая версия на сервере — перезагрузить, чтобы не работать со старым кодом.
@@ -811,37 +814,44 @@ function alertsBlock(alerts) {
     all.length > limit ? h('button', { type: 'button', class: 'btn btn--ghost btn--small', 'data-more': true, 'aria-expanded': String(!!S.allAlerts), text: S.allAlerts ? 'Свернуть' : `Показать всех: ${all.length}`, onclick: () => { S.allAlerts = !S.allAlerts; render(); document.querySelector('[data-more]')?.focus({ preventScroll: true }); } }) : null);
 }
 
-// ---------- Первые шаги ----------
-// Что уже сделано, видно по данным, отмечать вручную нечего. Карточка пропадает, когда первый клиент получил ссылку,
-// или по «Скрыть»; вернуть можно кнопкой «Как начать работу» внизу главной.
-const GUIDE_KEY = DEMO ? 'trainee.guide.demo' : 'trainee.guide';
-const guideOpen = () => S.guide ?? (!localStorage.getItem(GUIDE_KEY) && !S.data.clients.some(sentTo));
+// ---------- Тренажёр ----------
+// Проходит путь «клиент → программа → ссылка» на настоящих экранах, но с данными демо: в базу ничего не попадает.
+const TOUR = DEMO && new URLSearchParams(location.search).has('tour');
+const TOUR_KEY = 'trainee.tour';
+const openTour = () => { localStorage.setItem(TOUR_KEY, '1'); location.href = '/?demo&tour'; };
 
-function guideBlock() {
-  if (S.showArchived || !guideOpen()) return null;
-  const filled = (c) => Array.from({ length: 7 }, (_, i) => (c.parq || [])[i] ?? null).every((a) => a !== null) && fmsResult(c.fms).complete;
-  // Ведём по клиенту, который продвинулся дальше всех.
-  const reach = (c) => (sentTo(c) ? 3 : programOf(c).length ? 2 : filled(c) ? 1 : 0);
-  const c = S.data.clients.filter((x) => !x.archived).sort((a, b) => reach(b) - reach(a))[0];
-  const open = (tab) => () => { S.tab[c.id] = tab; go(`#/c/${c.id}`); };
-  const steps = [
-    { name: 'Добавь первого клиента', hint: 'Хватит имени, цели и места тренировок.', done: !!c, verb: 'Добавить клиента', go: () => newClientSheet() },
-    { name: 'Заполни анкету', hint: 'PAR-Q и FMS покажут, какие движения клиенту пока нельзя.', done: !!c && filled(c), verb: 'Открыть анкету', go: c && open('profile') },
-    { name: 'Составь программу', hint: 'Вручную из библиотеки или с помощником ИИ.', done: !!c && programOf(c).length > 0, verb: 'Открыть программу', go: c && open('program') },
-    S.data.settings ? { name: 'Впиши свой контакт', hint: 'По нему клиент напишет тебе со своей страницы.', done: !!S.data.settings.contact, verb: 'Вписать контакт', go: () => { const el = $('.contact-box input'); el.scrollIntoView({ block: 'center' }); el.focus(); } } : null,
-    { name: 'Отправь клиенту ссылку', hint: 'Регистрация и пароль клиенту не нужны.', done: !!c && sentTo(c), verb: 'Отправить ссылку', go: c && ((e) => shareSheet(c, e.currentTarget)) },
-  ].filter(Boolean);
-  const now = steps.find((s) => !s.done);
-  return h('section', { class: 'card guide', 'aria-label': 'С чего начать' },
-    h('div', { class: 'guide__head' },
-      h('h2', { class: 'h2', text: 'С чего начать' }),
-      h('span', { class: 'muted small num', text: `${steps.filter((s) => s.done).length} из ${steps.length}` }),
-      h('button', { class: 'btn btn--ghost btn--small', text: 'Скрыть', onclick: () => { S.guide = false; localStorage.setItem(GUIDE_KEY, '1'); render(); } })),
-    h('ol', { class: 'guide__list' }, steps.map((s, i) => h('li', { class: `guide__step${s.done ? ' is-done' : ''}${s === now ? ' is-now' : ''}` },
-      h('span', { class: 'guide__mark num', 'aria-hidden': 'true' }, s.done ? icon('check') : String(i + 1)),
-      h('div', { class: 'guide__text' }, h('b', { text: s.name }), s.done ? h('span', { class: 'sr-only', text: ', готово' }) : h('span', { class: 'muted small', text: s.hint })),
-      s === now ? h('button', { class: 'btn btn--primary btn--small', text: s.verb, onclick: s.go }) : null))),
-    h('p', { class: 'muted small', style: 'margin:0', text: 'Дальше отметки клиента появятся в «Журнале», а на главной будет видно, кому нужно внимание.' }));
+// Первый вход в пустой кабинет: предлагаем один раз, дальше тренажёр ждёт внизу главной.
+function offerTour() {
+  if (DEMO || S.data.clients.length || localStorage.getItem(TOUR_KEY)) return;
+  localStorage.setItem(TOUR_KEY, '1');
+  sheet('Попробуй на учебном клиенте', h('p', { style: 'margin:0', text: 'За минуту добавишь клиента, соберёшь ему программу и получишь ссылку. В твой кабинет ничего не запишется.' }), (wrap) => [
+    h('button', { class: 'btn btn--ghost', text: 'Позже', onclick: () => wrap.remove() }),
+    h('button', { class: 'btn btn--primary', text: 'Начать', onclick: openTour })]);
+}
+
+function startTour() {
+  const known = new Set(S.data.clients.map((c) => c.id));
+  const mine = () => S.data.clients.find((c) => !known.has(c.id));
+  const inSheet = (q) => $(`.sheet:not(.is-closing) ${q}`);
+  const named = (q, t) => [...document.querySelectorAll(q)].find((b) => b.textContent.trim() === t);
+  const onClient = () => mine() && location.hash === `#/c/${mine().id}`;
+  runTour([
+    { text: 'Начни с клиента. Нажми «Добавить клиента».', find: () => named('#app .section .btn', 'Добавить клиента'), done: () => !!inSheet('.sheet__foot') },
+    { text: 'Имя уже вписано, остальное можно поменять потом. Сохрани.', find: () => inSheet('.sheet__foot .btn--primary'), done: onClient,
+      enter: () => { const i = inSheet('input'); i.value = 'Учебный клиент'; i.dispatchEvent(new Event('input', { bubbles: true })); } },
+    { text: 'Это анкета: здоровье и ограничения. С живым клиентом заполни её первой, а сейчас открой программу.', find: () => (onClient() ? named('#app [role=tab]', 'Программа') : null), done: () => S.tab[mine()?.id] === 'program' },
+    { text: 'T1 — первая тренировка недели. Добавь в неё упражнение.', find: () => $('#app .wo .wo__head > .btn'), done: () => !!inSheet('.picklist') },
+    { text: 'Здесь вся библиотека, с поиском и фильтрами. Выбери первое упражнение.', find: () => inSheet('.picklist button'), done: () => programOf(mine()).length > 0 },
+    { text: 'Программа есть. Отправь её клиенту.', find: () => (inSheet('.sheet__box') ? null : $('#app .next-step .btn--primary')), done: () => !!inSheet('input[readonly]') },
+    { text: 'Скопируй ссылку: её ты пришлёшь клиенту в мессенджер. Пароль ему не нужен.', find: () => inSheet('.sheet__foot .btn--primary') },
+  ], {
+    onExit: () => { location.href = '/'; },
+    onDone: () => {
+      document.querySelectorAll('.sheet').forEach((x) => x.remove());
+      sheet('Готово, это весь путь', h('p', { style: 'margin:0', text: 'Отметки клиента придут в «Журнал», а главная подскажет, кому нужно внимание. Теперь добавь настоящего клиента.' }), () => [
+        h('button', { class: 'btn btn--primary', text: 'Перейти в кабинет', onclick: () => { location.href = '/'; } })]);
+    },
+  });
 }
 
 function viewHome() {
@@ -869,7 +879,7 @@ function viewHome() {
   const PER = 25;
   const page = Math.min(S.page || 1, Math.max(1, Math.ceil(shown.length / PER)));
   const empty = !S.data.clients.length
-      ? emptyState('Клиентов пока нет', 'Добавь клиента, чтобы собрать ему программу на 12 недель и следить за прогрессом.', act('Добавить клиента', () => newClientSheet(), true))
+      ? emptyState('Клиентов пока нет', 'Добавь клиента, чтобы собрать ему программу на 12 недель и следить за прогрессом.', act('Добавить клиента', () => newClientSheet(), true), act('Пройти тренажёр', openTour))
       : q || S.fmt
         ? emptyState('Никого не нашлось', `${S.showArchived ? 'В архиве нет' : 'Нет'} клиентов${q ? ` по запросу «${S.q.trim()}»` : ''}${S.fmt ? ` в формате «${CLIENT_FORMATS.find((f) => f.id === S.fmt)?.label || S.fmt}»` : ''}.`,
           act('Сбросить фильтры', () => { S.q = ''; S.fmt = ''; render(); }, true), S.showArchived ? null : act('Добавить клиента', () => newClientSheet()))
@@ -885,7 +895,6 @@ function viewHome() {
       h('button', { class: 'btn btn--small', onclick: () => go('#/lib'), text: 'Упражнения' }),
       refBook(),
       iconBtn('Выйти из кабинета', 'door', () => logout())),
-    guideBlock(),
     S.showArchived ? null : todayBlock(clients, t),
     alertsBlock(alerts),
     h('div', { class: 'section' },
@@ -899,7 +908,7 @@ function viewHome() {
       h('button', { class: S.fmt === id ? 'is-active' : '', text: ((n) => `${t}${id && n ? ` · ${n}` : ''}`)(clients.filter((c) => formatOf(c).id === id).length), onclick: () => { S.fmt = id; S.page = 1; render(); } }))),
     h('div', { id: 'list' }, list),
     S.showArchived ? null : contactBox(),
-    S.showArchived || guideOpen() ? null : h('button', { class: 'btn btn--ghost btn--small guide__again', text: 'Как начать работу', onclick: () => { S.guide = true; render(); window.scrollTo(0, 0); } }),
+    S.showArchived || TOUR || !S.data.clients.length ? null : h('button', { class: 'btn btn--ghost btn--small tour-again', text: 'Пройти тренажёр', onclick: openTour }),
   ];
 }
 
@@ -914,7 +923,6 @@ function contactBox() {
     try {
       S.data.settings = (await api('settings', { contact })).settings;
       e.target.value = contact;
-      render(); // шаг «Впиши свой контакт» отмечается сразу
       flashSaved();
     } catch (err) { showError(err); }
   } }), check);

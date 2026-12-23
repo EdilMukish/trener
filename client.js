@@ -4,6 +4,7 @@ import {
   weekPlan, trainingDays, nextWorkout, addDays, rowsFor, workoutsWithRows, dayName, weekday, weekStart, placeOf, targetReps, weightHint, isPlaceholder, inCycle, repsUnit,
 } from './logic.js';
 import { demoShare } from './demo.js';
+import { runTour } from './tour.js';
 import { nameEn, nameRu, youtubeSearch } from './names-en.js';
 // iOS Safari включает :active только если на странице есть touchstart
 document.addEventListener('touchstart', () => {}, { passive: true });
@@ -149,21 +150,25 @@ function tabKeys(nav) {
   return nav;
 }
 
-// Первый визит: три коротких пункта о том, что здесь делать. «Понятно» закрывает насовсем, вернуть можно кнопкой внизу.
+// Первый визит: подсветка трёх мест на странице. Показываем один раз и только тем, у кого ещё нет записей.
 const INTRO_KEY = `trainee.intro.${token}`;
 const introSeen = () => { try { return !!localStorage.getItem(INTRO_KEY); } catch { return false; } };
-function introCard(c) {
-  const items = c.self_log
-    ? ['«Сегодня» показывает тренировку на сегодня, «Неделя» — весь план.',
-      'После упражнения впишите лучший подход и в конце нажмите «Сохранить тренировку». «Запас» — сколько повторов вы ещё смогли бы сделать.',
-      'Если боль 4 из 10 или сильнее, остановитесь и напишите тренеру.']
-    : ['«Сегодня» показывает тренировку на сегодня, «Неделя» — весь план.',
-      'Результаты записывает тренер, вам ничего заполнять не нужно.',
-      'Если что-то болит, скажите тренеру до начала тренировки.'];
-  return h('section', { class: 'card intro', 'aria-label': 'Как пользоваться' },
-    h('h2', { class: 'h2', text: 'Как пользоваться' }),
-    h('ul', {}, items.map((text) => h('li', { text }))),
-    h('button', { class: 'btn btn--primary', text: 'Понятно', onclick: () => { S.intro = false; try { localStorage.setItem(INTRO_KEY, '1'); } catch {} render(); } }));
+let touring = false;
+function startIntro() {
+  if (touring) return;
+  touring = true;
+  if (S.tab !== 'today') { S.tab = 'today'; render(); }
+  const end = () => { touring = false; try { localStorage.setItem(INTRO_KEY, '1'); } catch {} window.scrollTo(0, 0); };
+  const q = (s) => () => root.querySelector(s);
+  runTour([
+    { next: true, text: 'Здесь тренировка на сегодня, а рядом план на всю неделю.', find: q('.tabs') },
+    ...(root.querySelector('.lrow__inputs') ? [
+      { next: true, text: 'После упражнения впишите лучший подход. «Запас» — сколько повторов вы ещё смогли бы сделать.', find: q('.lrow__inputs') },
+      { next: true, text: 'В конце сохраните тренировку, и тренер увидит результат.', find: q('.sticky-save .btn') },
+    ] : [
+      { next: true, text: 'В карточке упражнения подходы, повторы и вес. Результаты запишет тренер.', find: q('.ex-card') },
+    ]),
+  ], { onDone: end, onExit: end, exitText: 'Пропустить' });
 }
 
 function render() {
@@ -181,17 +186,16 @@ function render() {
   else if (wi.finished) body = h('div', { class: 'empty', text: 'Вы прошли все 12 недель. Следующий план пришлёт тренер.' });
   else body = S.tab === 'today' ? viewToday(c, scheme, rows, now) : viewWeek(c, scheme, rows, now);
 
-  const ready = !!c.start_date && rows.length > 0 && !wi.finished;
-  const intro = ready && (S.intro ?? !introSeen());
+  const ready = !!c.start_date && rows.length > 0 && wi.started && !wi.finished;
   root.replaceChildren(...[
     h('div', { class: 'top' }, h('div', { class: 'mark' }, h('span', { class: 'mark__lanes', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), 'trainee'),
       wi.started && !wi.finished ? chip(`Неделя ${wi.week} из ${WEEKS}`) : null),
     h('h1', { class: 'cl__hello', text: `Привет, ${c.first_name}` }),
     c.start_date ? weekLane(c, scheme, wi) : null,
-    intro ? introCard(c) : null,
     tabs, body,
-    ready && !intro ? h('button', { class: 'btn btn--ghost btn--small intro__again', text: 'Как пользоваться', onclick: () => { S.intro = true; render(); window.scrollTo(0, 0); } }) : null].filter(Boolean));
+    ready ? h('button', { class: 'btn btn--ghost btn--small tour-again', text: 'Как пользоваться', onclick: startIntro }) : null].filter(Boolean));
   restoreFocus(root, fk);
+  if (ready && !touring && !introSeen() && !(S.data.logs || []).length && root.querySelector('.ex-card')) startIntro();
 }
 
 // Дорожка из 12 недель: пройденные, текущая и разгрузочные.
