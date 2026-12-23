@@ -149,6 +149,23 @@ function tabKeys(nav) {
   return nav;
 }
 
+// Первый визит: три коротких пункта о том, что здесь делать. «Понятно» закрывает насовсем, вернуть можно кнопкой внизу.
+const INTRO_KEY = `trainee.intro.${token}`;
+const introSeen = () => { try { return !!localStorage.getItem(INTRO_KEY); } catch { return false; } };
+function introCard(c) {
+  const items = c.self_log
+    ? ['«Сегодня» показывает тренировку на сегодня, «Неделя» — весь план.',
+      'После упражнения впишите лучший подход и в конце нажмите «Сохранить тренировку». «Запас» — сколько повторов вы ещё смогли бы сделать.',
+      'Если боль 4 из 10 или сильнее, остановитесь и напишите тренеру.']
+    : ['«Сегодня» показывает тренировку на сегодня, «Неделя» — весь план.',
+      'Результаты записывает тренер, вам ничего заполнять не нужно.',
+      'Если что-то болит, скажите тренеру до начала тренировки.'];
+  return h('section', { class: 'card intro', 'aria-label': 'Как пользоваться' },
+    h('h2', { class: 'h2', text: 'Как пользоваться' }),
+    h('ul', {}, items.map((text) => h('li', { text }))),
+    h('button', { class: 'btn btn--primary', text: 'Понятно', onclick: () => { S.intro = false; try { localStorage.setItem(INTRO_KEY, '1'); } catch {} render(); } }));
+}
+
 function render() {
   const { client: c, scheme } = S.data;
   const rows = S.data.rows.filter((r) => !isPlaceholder(r)); // пустые строки шаблона клиенту не программа
@@ -164,12 +181,16 @@ function render() {
   else if (wi.finished) body = h('div', { class: 'empty', text: 'Вы прошли все 12 недель. Следующий план пришлёт тренер.' });
   else body = S.tab === 'today' ? viewToday(c, scheme, rows, now) : viewWeek(c, scheme, rows, now);
 
+  const ready = !!c.start_date && rows.length > 0 && !wi.finished;
+  const intro = ready && (S.intro ?? !introSeen());
   root.replaceChildren(...[
     h('div', { class: 'top' }, h('div', { class: 'mark' }, h('span', { class: 'mark__lanes', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), 'trainee'),
       wi.started && !wi.finished ? chip(`Неделя ${wi.week} из ${WEEKS}`) : null),
     h('h1', { class: 'cl__hello', text: `Привет, ${c.first_name}` }),
     c.start_date ? weekLane(c, scheme, wi) : null,
-    tabs, body].filter(Boolean));
+    intro ? introCard(c) : null,
+    tabs, body,
+    ready && !intro ? h('button', { class: 'btn btn--ghost btn--small intro__again', text: 'Как пользоваться', onclick: () => { S.intro = true; render(); window.scrollTo(0, 0); } }) : null].filter(Boolean));
   restoreFocus(root, fk);
 }
 
