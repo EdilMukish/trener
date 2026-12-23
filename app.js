@@ -10,7 +10,7 @@ import { PREP_KINDS, prepFor, prepOptions, prepWarn, insertPrep } from './prep.j
 import { demoApi } from './demo.js';
 import { nameEn, nameRu, youtubeSearch, nameHas, norm } from './names-en.js';
 
-const APP_VERSION = 'v48'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v49'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -961,7 +961,7 @@ function sheet(title, body, actions) {
   // Фокус: внутри шторки по кругу, после закрытия — обратно на кнопку, которая её открыла.
   const opener = document.activeElement;
   const openerKey = focusKey($('#app'));
-  const box = h('div', { class: 'sheet__box' }, h('div', { class: 'sheet__grab', 'aria-hidden': 'true' }, h('i')), h('h2', { class: 'h2', text: title }), body, h('div', { class: 'row' }, h('span', { class: 'spacer' }), actions(wrap)));
+  const box = h('div', { class: 'sheet__box' }, h('div', { class: 'sheet__grab', 'aria-hidden': 'true' }, h('i')), h('h2', { class: 'h2', text: title }), body, h('div', { class: 'row sheet__foot' }, h('span', { class: 'spacer' }), actions(wrap)));
   const nativeRemove = wrap.remove.bind(wrap);
   let closing = false, stop = null, gone = false, returned = false;
   // Фокус возвращаем сразу при закрытии, не дожидаясь конца анимации.

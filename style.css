@@ -425,6 +425,15 @@ label > .field__err { display: block; margin-top: 4px; }
 .sheet__grab { display: grid; place-items: center; height: 28px; margin: -16px 0 -8px; touch-action: none; cursor: grab; }
 .sheet__grab i { width: 36px; height: 5px; border-radius: 3px; background: var(--line); }
 @media (min-width: 768px) { .sheet__grab { display: none; } }
+/* Три кнопки не помещаются в строку на телефоне: главная во всю ширину, под ней удаление слева и отмена справа */
+@media (max-width: 479px) {
+  .sheet__foot:has(> .btn--danger) > .spacer { display: none; }
+  .sheet__foot:has(> .btn--danger) > .btn--primary { order: -1; flex: 1 0 100%; }
+  .sheet__foot > .btn--danger { margin: 0 auto 0 -16px; }
+  .sheet__foot > .btn--danger ~ .btn--ghost { margin-right: -16px; }
+  .sheet__foot > .confirm-row__text { flex-basis: 100%; }
+  .sheet__foot > .confirm-row__text + .btn { margin-left: auto; }
+}
 
 .toast { position: fixed; left: 50%; bottom: calc(var(--safe-bottom) + 16px); transform: translateX(-50%); background: var(--ink); color: var(--surface); padding: 12px 16px; border-radius: 999px; font-weight: 600; z-index: 60; max-width: 92vw; box-shadow: 0 2px 14px rgba(22,24,29,.07); transition: transform var(--motion-200) var(--ease-out), opacity var(--motion-200) var(--ease-out); }
 @starting-style { .toast:not([hidden]) { transform: translate(-50%, 8px); opacity: 0; } }
