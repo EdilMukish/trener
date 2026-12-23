@@ -11,7 +11,7 @@ import { demoApi } from './demo.js';
 import { runTour } from './tour.js';
 import { nameEn, nameRu, youtubeSearch, nameHas, norm } from './names-en.js';
 
-const APP_VERSION = 'v51'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v52'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -611,11 +611,14 @@ function render(quiet = false) {
   const key = `${c ? `c/${c.id}/${S.tab[c.id] || ''}` : view === 'ref' ? `ref/${id || ''}/${REF.sections ? 1 : 0}` : view || 'home'}`;
   const keep = key === lastKey, first = lastKey === '', y = window.scrollY;
   const fk = focusKey(app);
+  // Лента фильтров не должна отматываться в начало после нажатия на чип.
+  const strip = '.seg--filter, .ref-seg', sx = app.querySelector(strip)?.scrollLeft;
   lastKey = key;
   // Пустые части (null) пропускаем, иначе браузер печатает их словом «null».
   app.replaceChildren(...parts.flat(Infinity).filter((x) => x !== null && x !== undefined && x !== false));
   window.scrollTo({ top: keep ? y : 0 });
   restoreFocus(app, fk);
+  if (keep && sx) app.querySelector(strip)?.scrollTo({ left: sx });
   // Проявляем только новый экран: обновление того же самого не должно мигать после каждого нажатия.
   if (!first && !keep && quiet !== true && !reduced()) {
     app.getAnimations().forEach((a) => a.cancel());

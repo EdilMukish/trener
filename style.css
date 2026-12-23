@@ -669,10 +669,11 @@ a.back { text-decoration: none; }
 .prep__note { grid-column: 1 / -1; }
 .prep__foot { padding: 12px 0; border-top: 1px solid var(--line); }
 @media (hover: hover) { .prep__item:hover .prep__name { color: var(--blue); } }
-/* Пять форматов на телефоне не помещаются в одну строку: вместо общей плашки отдельные кнопки. */
-@media (max-width: 479.98px) {
-  .seg--filter { display: flex; background: none; padding: 0; gap: 8px; border-radius: 0; }
-  .seg--filter button { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+/* Пять форматов на телефоне не помещаются: отдельные кнопки в одну строку, листаются пальцем до краёв экрана. */
+@media (max-width: 767.98px) {
+  .seg--filter { display: flex; flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; background: none; gap: 8px; border-radius: 0; margin: 0 -16px; padding: 4px 16px; scroll-padding-inline: 16px; }
+  .seg--filter::-webkit-scrollbar { display: none; }
+  .seg--filter button { white-space: nowrap; flex: none; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
   .seg--filter button.is-active { background: var(--ink); color: var(--surface); box-shadow: none; }
 }
 
