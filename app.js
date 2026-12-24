@@ -11,7 +11,7 @@ import { demoApi } from './demo.js';
 import { runTour } from './tour.js';
 import { nameEn, nameRu, youtubeSearch, nameHas, norm } from './names-en.js';
 
-const APP_VERSION = 'v52'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v53'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -359,6 +359,18 @@ function dateInput(value, on, props = {}) {
   btn.addEventListener('click', () => (pop ? close() : open()));
   return box;
 }
+// Готовые цели мезоцикла: коротко, чтобы помещались в список на телефоне.
+const MESO_GOALS = [
+  'Втягивание: техника и адаптация',
+  'Восстановление после перерыва',
+  'Мобильность и контроль движений',
+  'Набор мышц: растим объём',
+  'Сила: растим рабочие веса',
+  'Снижение веса: сила и шаги',
+  'Выносливость: растим объём работы',
+  'Разгрузка: меньше объём и веса',
+  'Закрепление и контрольные замеры',
+];
 // Выбор из готовых вариантов; своё значение — только через «Другое…».
 // options: ['8–12', ['90', '90 с']]; empty — подпись пустого варианта (например, значение по схеме).
 function pick(options, value, on, { empty = '—', label, cls = '', custom = true } = {}) {
@@ -1715,7 +1727,7 @@ function tabProgram(c) {
       field('Запас (RIR)', pick(['0–1', '1–2', '2–3', '3–4', '4–5'], own.rir, (v) => setMeso('rir', v), { empty: bySchema('rir'), label: 'Запас (RIR)' })),
       field('Шагов в день', pick(['5000', '6000', '7000', '8000', '9000', '10000', '12000', '15000'], own.steps, (v) => setMeso('steps', v), { empty: bySchema('steps'), label: 'Шагов в день' })),
       field('Повторы и отдых', pick(['5–8 · 120 с', '6–10 · 90–120 с', '8–12 · 90 с', '10–12 · 60–90 с', '12–15 · 60 с', '15–20 · 45–60 с'], own.reps_rest, (v) => setMeso('reps_rest', v), { empty: bySchema('reps_rest'), label: 'Повторы и отдых' })),
-      h('div', { class: 'prog-params__goal' }, field('Цель мезоцикла', input(own.goal, (v) => setMeso('goal', v), { placeholder: ph('goal') })))));
+      h('div', { class: 'prog-params__goal' }, field('Цель мезоцикла', pick(MESO_GOALS, own.goal, (v) => setMeso('goal', v), { empty: bySchema('goal'), label: 'Цель мезоцикла' })))));
 
   const balance = movementBalance(c, rows.filter((r) => r.meso === m));
   const workouts = WORKOUTS.map((w) => workoutBlock(c, m, w, rowsFor(rows, m, w), flags));
