@@ -534,3 +534,109 @@ export function nextCycle(client, scheme, rows, logs) {
       }),
   };
 }
+
+// ---------- Периодизация: картина на 12 недель ----------
+// Границы повторов: «12–15» → [12, 15], «8» → [8, 8]. Секунды, метры, шаги и «до отказа» — null.
+export function repRange(reps) {
+  const s = String(reps ?? '').replace(/^\s*\d+\s*[xх×*]\s*/i, ''); // «3х10» — это 10 повторов
+  const n = repsUnit(s) === 'Повторы' && s.match(/(\d+)(?:\s*[–—-]\s*(\d+))?/);
+  return n ? [Number(n[1]), Number(n[2] || n[1])] : null;
+}
+const mid = (r) => (r ? (r[0] + r[1]) / 2 : null);
+const mean = (a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : null);
+// Запас из текста: «2–3» → 2,5; «RPE 8» — это запас 2. Не указан — считаем 2.
+function rirOf(v) {
+  const n = mid(repRange(String(v ?? '').replace(/rpe/i, '')));
+  return n === null ? 2 : /rpe/i.test(v) ? Math.max(0, 10 - n) : n;
+}
+// Примерный процент от 1ПМ по формуле Эпли: повторы плюс запас до отказа.
+export const estPct = (reps, rir) => 100 / (1 + (reps + rir) / 30);
+
+// Форма ряда: flat, up, down или wave. Сдвиги меньше eps — шум.
+// step — рост, а последняя неделя легче (3+1). С tail = false такой спад считается волной.
+export function loadShape(values, eps, tail = false) {
+  if (values.length < 2) return null;
+  const turns = [];
+  let last = values[0], at = 0;
+  values.forEach((x, i) => {
+    if (Math.abs(x - last) < eps) return;
+    const dir = x > last ? 'up' : 'down';
+    if (turns[turns.length - 1] !== dir) { turns.push(dir); at = i; }
+    last = x;
+  });
+  if (!turns.length) return 'flat';
+  if (turns.length === 1) return turns[0];
+  return tail && turns.length === 2 && turns[0] === 'up' && at === values.length - 1 ? 'step' : 'wave';
+}
+
+// Веса строки на 4 недели. Пустую неделю закрывает соседний вписанный вес: пропуск — это не волна.
+function weekLoads(row) {
+  const loads = Array.from({ length: MESO_WEEKS }, (_, k) => Number((row.loads || [])[k]) || 0);
+  let last = loads.find(Boolean) || 0;
+  return loads.map((x) => (last = x || last));
+}
+// Волна по дням: тренировки недели заметно разные по тяжести
+// или одно и то же упражнение в один день тяжёлое, в другой лёгкое.
+function isDaily(lifts, wos) {
+  const far = (a) => a.length > 1 && Math.max(...a) - Math.min(...a) >= 5;
+  if (far(wos.map((w) => mean(lifts.filter((x) => x.r.workout === w).map((x) => x.pct))).filter((x) => x !== null))) return true;
+  const by = new Map();
+  for (const x of lifts) if (!isPlaceholder(x.r)) { const k = x.r.exercise_id || x.r.name; by.set(k, [...(by.get(k) || []), x]); }
+  const repeated = [...by.values()].filter((a) => new Set(a.map((x) => x.r.workout)).size > 1);
+  const wavy = repeated.filter((a) => far(a.map((x) => x.pct)));
+  return wavy.length > 0 && wavy.length * 2 >= repeated.length;
+}
+
+// Недели с интенсивностью и объёмом, форма каждого мезоцикла и тип всего макроцикла.
+// Разгрузка на графике видна, но в определение типа не входит: она есть и в линейном плане.
+export function periodization(client, scheme, rows) {
+  const mesos = [1, 2, 3].map((m) => {
+    const info = mesoInfo(client, scheme, m);
+    const rir = rirOf(info.rir);
+    const mine = rows.filter((r) => r.meso === m);
+    const wos = workoutsWithRows(mine, m);
+    const lifts = mine.map((r) => ({ r, range: repRange(r.reps), sets: Number(r.sets) || 0 })).filter((x) => x.range && x.sets)
+      .map((x) => ({ ...x, reps: mid(x.range), pct: estPct(mid(x.range), rir), loads: weekLoads(x.r) }));
+    const planned = repRange(String(info.reps_rest || '').split('·')[0]);
+    const nums = Array.from({ length: MESO_WEEKS }, (_, k) => (m - 1) * MESO_WEEKS + k + 1);
+    const workWeeks = nums.filter((w) => !isUnload(client, scheme, w));
+    const base = workWeeks.length ? workWeeks : nums;
+    // Тоннаж недели к среднему по рабочим неделям. Тоннаж, а не вес по отдельности:
+    // иначе гантели 2 → 4 кг весили бы в графике столько же, сколько присед.
+    const tonnage = (w) => lifts.reduce((s, x) => s + x.sets * x.reps * x.loads[wimOf(w) - 1], 0);
+    const usual = mean(base.map(tonnage));
+    const perWeek = parseDays(info.days).length || Number(info.per_week) || wos.length;
+    const weeks = nums.map((week) => {
+      const unload = isUnload(client, scheme, week);
+      const factor = unload ? Number(client?.unload_factor ?? 0.9) : 1;
+      if (!lifts.length) return { week, meso: m, unload, pct: planned ? estPct(mid(planned), rir) * factor : null, reps: null, sets: null };
+      const ratio = usual ? tonnage(week) / usual : 1;
+      let sum = 0, sets = 0, reps = 0;
+      for (const x of lifts) {
+        const n = planFor(x.r, week, client, scheme).sets;
+        sum += Math.min(100, x.pct * (x.loads[0] ? ratio : 1) * factor) * n; sets += n; reps += n * x.reps;
+      }
+      // Тренировки чередуются, поэтому берём среднюю тренировку на число занятий в неделю.
+      const k = perWeek / wos.length;
+      return { week, meso: m, unload, pct: sum / sets, reps: Math.round(reps * k), sets: Math.round(sets * k) };
+    });
+    const work = weeks.filter((w) => base.includes(w.week));
+    const noLoads = lifts.every((x) => !(x.r.loads || []).some((v) => v !== null && v !== undefined && v !== ''));
+    return {
+      m, goal: info.goal || '', weeks, rows: mine.length, fromRows: lifts.length > 0,
+      range: lifts.length ? [Math.min(...lifts.map((x) => x.range[0])), Math.max(...lifts.map((x) => x.range[1]))] : planned,
+      pct: work[0].pct === null ? null : mean(work.map((w) => w.pct)),
+      reps: work[0].reps,
+      shape: !lifts.length ? null : isDaily(lifts, wos) ? 'daily' : noLoads ? 'none' : loadShape(work.map((w) => w.pct), 2, !weeks[MESO_WEEKS - 1].unload),
+    };
+  });
+  const shape = mesos.every((x) => x.pct !== null) ? loadShape(mesos.map((x) => x.pct), 3) : null;
+  const inner = mesos.map((x) => x.shape).filter((x) => x === 'wave' || x === 'daily');
+  const vol = mesos.map((x) => x.reps).filter(Boolean);
+  return {
+    weeks: mesos.flatMap((x) => x.weeks), mesos, shape,
+    type: shape && inner.length > 1 ? 'wave' : shape,
+    daily: inner.filter((x) => x === 'daily').length > 1,
+    volume: loadShape(vol.map((v) => (v / Math.max(...vol)) * 100), 10),
+  };
+}

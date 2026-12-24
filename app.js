@@ -4,14 +4,14 @@ import {
   isoDate, fmtDay, toDate, addDays, weekInfo, mesoOf, wimOf, weekStart, mesoInfo, weekMeta,
   planFor, fmtPlan, fmtWeight, targetReps, weightHint, fmsResult, activeFlags, rowWarnings, parqStatus,
   LEVELS, levelName, levelNum, levelOrder, equipOf, equipList, MUSCLES, exMatch, exerciseTrends, attendance, clientStatus, shortName, rowsFor, workoutsWithRows, daysBetween,
-  PICK_NAME, isPlaceholder, isUnload, nextWorkout, trainingDays, weekday, dayName, inCycle, nextCycle, repsUnit, trainerContact,
+  PICK_NAME, isPlaceholder, isUnload, nextWorkout, trainingDays, weekday, dayName, inCycle, nextCycle, repsUnit, trainerContact, periodization,
 } from './logic.js';
 import { PREP_KINDS, prepFor, prepOptions, prepWarn, insertPrep } from './prep.js';
 import { demoApi } from './demo.js';
 import { runTour } from './tour.js';
 import { nameEn, nameRu, youtubeSearch, nameHas, norm } from './names-en.js';
 
-const APP_VERSION = 'v53'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v54'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -34,6 +34,8 @@ const S = {
   tab: {},          // вкладка по клиенту
   meso: {},         // открытый мезоцикл по клиенту
   prepOpen: new Set(), // раскрытые разминки и заминки
+  macroWeek: {},    // выбранная неделя на графике макроцикла
+  macroMore: false, // раскрыта таблица макроцикла
   logSel: {},       // выбор недели/тренировки в журнале
   allAlerts: false, // на главной показаны все клиенты с сигналами
   libQ: '',
@@ -1733,7 +1735,7 @@ function tabProgram(c) {
   const workouts = WORKOUTS.map((w) => workoutBlock(c, m, w, rowsFor(rows, m, w), flags));
 
   return h('div', {},
-    undo, top, mesoTabs,
+    undo, top, macroBlock(c, m), mesoTabs,
     mesoBox,
     balance ? h('p', { class: 'small', style: 'margin:0 0 16px' }, balance) : null,
     workouts,
@@ -1741,6 +1743,139 @@ function tabProgram(c) {
     rows.length ? h('div', { class: 'next-step' },
       h('p', { class: 'muted', text: sentTo(c) ? 'Клиент видит программу по своей ссылке, правки появятся у него сразу.' : programOf(c).length ? 'Следующий шаг: отправь клиенту ссылку на программу.' : 'Следующий шаг: выбери упражнения в строках. Пустые строки клиент не увидит.' }),
       sentTo(c) || programOf(c).length ? h('button', { class: `btn${sentTo(c) ? '' : ' btn--primary'}`, text: sentTo(c) ? 'Открыть ссылку клиента' : 'Отправить программу клиенту', onclick: (e) => shareSheet(c, e.currentTarget) }) : null) : null);
+}
+
+// ---------- Макроцикл ----------
+// Общая картина 12 недель: тип периодизации, интенсивность и объём по неделям.
+const MACRO_FOLD = 'trainee:macro'; // '1' — тренер свернул блок, помним для всех клиентов
+const MACRO_TYPES = { up: 'Линейная периодизация', wave: 'Волновая периодизация', down: 'Обратная линейная периодизация', flat: 'Ровная интенсивность' };
+const MESO_SHAPES = { up: 'веса растут', step: '4-я неделя легче', down: 'веса снижаются', wave: 'веса идут волной', daily: 'тяжёлые и лёгкие дни', flat: 'веса ровные', none: 'веса не вписаны' };
+
+// Вывод одной фразой и, если план стоит на месте, подсказка, что проверить.
+function macroText(c, p) {
+  if (!p.type) return [`Добавь упражнения в ${p.mesos.filter((x) => x.pct === null).map((x) => `МЦ${x.m}`).join(' и ')} или выбери схему на 12 недель.`];
+  const vol = p.mesos.filter((x) => x.reps).map((x) => `МЦ${x.m}`);
+  const facts = [
+    { up: 'интенсивность растёт', down: 'интенсивность снижается', wave: p.shape === 'wave' ? 'интенсивность то растёт, то снижается' : p.daily ? 'тяжёлые и лёгкие дни чередуются внутри недели' : 'веса идут волной внутри мезоциклов' }[p.type],
+    p.type === 'wave' && { up: 'средняя интенсивность растёт', down: 'средняя интенсивность снижается' }[p.shape],
+    p.volume && `объём${vol.length < 3 ? ` в ${vol.join(' и ')}` : ''} ${{ up: 'растёт', down: 'снижается', wave: 'меняется волной', flat: 'ровный' }[p.volume]}`,
+  ].filter(Boolean).join(', ');
+  const out = facts ? [`${facts[0].toUpperCase()}${facts.slice(1)}.`] : [];
+  if (p.type !== 'flat') return out;
+  // Частый случай: мезоцикл скопирован вместе с повторами, и рост из схемы потерялся.
+  const plan = periodization(c, schemeOf(c), []);
+  if (plan.type && plan.type !== 'flat') out.push(`По схеме интенсивность ${plan.type === 'up' ? 'растёт' : 'меняется'}: ${plan.mesos.map((x) => Math.round(x.pct)).join(' → ')}%. Сверь повторы: при копировании мезоцикла они не меняются.`);
+  else if (p.volume !== 'up') out.push('Чтобы план развивался, меняй по мезоциклам повторы, запас (RIR) или число подходов.');
+  return out;
+}
+
+function macroBlock(c, m) {
+  const p = periodization(c, schemeOf(c), rowsOf(c));
+  const wi = weekInfo(c.start_date, today());
+  const now = wi.started && !wi.finished ? wi.week : 0;
+  const known = p.weeks.filter((w) => w.pct !== null);
+  const box = (...kids) => h('details', { class: 'card macro', open: localStorage.getItem(MACRO_FOLD) !== '1' || null, ontoggle: (e) => { if (e.target.open) localStorage.removeItem(MACRO_FOLD); else localStorage.setItem(MACRO_FOLD, '1'); } },
+    h('summary', {}, h('h2', { class: 'h2', text: `Макроцикл${(c.cycle || 1) > 1 ? ` ${c.cycle}` : ''}, ${WEEKS} недель` }), h('span', { class: 'macro__type', text: MACRO_TYPES[p.type] || 'Тип пока не определён' })),
+    kids);
+  if (!known.length) return box(h('p', { class: 'macro__text', text: 'Выбери схему на 12 недель или добавь упражнения, и здесь появится график нагрузки.' }));
+
+  const pct = (v) => (v === null ? '—' : `≈ ${Math.round(v)}%`);
+  const num = (v) => (v === null ? '—' : v.toLocaleString('ru-RU'));
+  const vals = known.map((w) => w.pct), maxReps = Math.max(0, ...p.weeks.map((w) => w.reps || 0));
+  const lo = Math.floor((Math.min(...vals) - 3) / 5) * 5, hi = Math.ceil((Math.max(...vals) + 3) / 5) * 5;
+  const x = (w) => ((w.week - 0.5) / WEEKS) * 100, y = (w) => 100 - ((w.pct - lo) / (hi - lo)) * 100;
+  // Подписи шкалы ставим у того края, где линия от них дальше.
+  const rising = vals[vals.length - 1] >= vals[0];
+
+  // Линия рвётся там, где данных нет.
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 100 100'); svg.setAttribute('preserveAspectRatio', 'none');
+  const path = document.createElementNS(NS, 'path');
+  path.setAttribute('d', p.weeks.map((w, i) => (w.pct === null ? '' : `${i && p.weeks[i - 1].pct !== null ? 'L' : 'M'}${x(w)} ${y(w)}`)).join(' '));
+  path.setAttribute('vector-effect', 'non-scaling-stroke');
+  svg.append(path);
+
+  // Наведение мышью показывает неделю на время, нажатие, стрелки и палец закрепляют. Выбор живёт до перезагрузки.
+  const key = `${c.id}:${c.cycle || 1}`;
+  const pinned = () => S.macroWeek[key] || now || (m - 1) * MESO_WEEKS + 1;
+  const pin = (week) => { S.macroWeek[key] = week; show(week); };
+  const title = h('div', { class: 'macro__week', 'aria-live': 'polite' }), stats = h('div', { class: 'macro__stats' });
+  const step = (d) => () => pin(Math.min(WEEKS, Math.max(1, pinned() + d)));
+  const prev = iconBtn('Прошлая неделя', 'prev', step(-1)), next = iconBtn('Следующая неделя', 'next', step(1));
+  const read = h('div', { class: 'macro__read' }, h('div', { class: 'macro__head' }, title, prev, next), stats);
+  const hits = p.weeks.map((w) => h('button', {
+    type: 'button', class: 'macro__hit',
+    'aria-label': `Неделя ${w.week}${w.week === now ? ', сейчас' : ''}${w.unload ? ', разгрузка' : ''}: интенсивность ${pct(w.pct)}, повторов ${num(w.reps)}, подходов ${num(w.sets)}`,
+    onclick: () => pin(w.week), onfocus: () => pin(w.week),
+    onkeydown: (e) => {
+      const to = { ArrowLeft: w.week - 1, ArrowRight: w.week + 1, Home: 1, End: WEEKS }[e.key];
+      if (to === undefined) return;
+      e.preventDefault();
+      hits[to - 1]?.focus();
+    },
+  }));
+  const weekAt = (e) => { const r = e.currentTarget.getBoundingClientRect(); return Math.min(WEEKS, Math.max(1, Math.ceil(((e.clientX - r.left) / r.width) * WEEKS))); };
+  let from = null; // начало касания: вбок листаем недели, вверх и вниз прокручиваем страницу
+  const plot = h('div', { class: 'macro__plot' },
+    h('div', { class: 'macro__bands', 'aria-hidden': 'true' }, [1, 2, 3].map((i) => h('i', { class: i === m ? 'is-on' : null }))),
+    h('div', { class: 'macro__cap' }, h('i', { class: 'macro__key macro__key--line' }), 'Интенсивность, % от 1ПМ'),
+    h('div', { class: 'macro__line', 'aria-hidden': 'true' },
+      h('span', { class: `macro__tick${rising ? '' : ' is-right'}`, text: `${hi}%` }), h('span', { class: `macro__tick macro__tick--low${rising ? ' is-right' : ''}`, text: `${lo}%` }), svg,
+      known.map((w) => h('i', { class: `macro__dot${w.unload ? ' is-unload' : ''}`, 'data-week': w.week, style: `left:${x(w)}%;top:${y(w)}%` }))),
+    h('div', { class: 'macro__cap' }, h('i', { class: 'macro__key' }), 'Объём, повторов в неделю', maxReps ? h('span', { class: 'macro__max', text: `до ${num(maxReps)}` }) : null),
+    maxReps ? h('div', { class: 'macro__bars', 'aria-hidden': 'true' }, p.weeks.map((w) => h('span', {}, h('i', { class: w.unload ? 'is-unload' : null, style: `height:${((w.reps || 0) / maxReps) * 100}%` }))))
+      : h('p', { class: 'macro__none', text: 'Появится, когда добавишь упражнения.' }),
+    h('div', { class: 'macro__nums', 'aria-hidden': 'true' }, p.weeks.map((w) => h('span', { class: w.week === now ? 'is-now' : null, 'data-week': w.week }, h('b', { text: String(w.week) })))),
+    h('div', {
+      class: 'macro__hits', role: 'group', 'aria-label': 'Недели макроцикла, листай стрелками',
+      onpointerdown: (e) => { from = e; },
+      onpointermove: (e) => {
+        if (e.pointerType === 'mouse') show(weekAt(e));
+        else if (from && Math.abs(e.clientX - from.clientX) > Math.max(8, Math.abs(e.clientY - from.clientY))) pin(weekAt(e));
+      },
+      onpointerleave: () => { from = null; show(pinned()); },
+    }, hits));
+  function show(week) {
+    const w = p.weeks[week - 1];
+    hits.forEach((b, i) => { b.tabIndex = i === week - 1 ? 0 : -1; });
+    plot.querySelectorAll('[data-week]').forEach((el) => el.classList.toggle('is-on', Number(el.dataset.week) === week));
+    const start = c.start_date ? weekStart(c.start_date, week) : null;
+    const stat = (v, label) => h('div', {}, h('b', { text: v }), h('span', { text: label }));
+    // На краях стрелка гаснет, но фокус с неё не слетает, как было бы с disabled.
+    prev.setAttribute('aria-disabled', String(pinned() === 1)); next.setAttribute('aria-disabled', String(pinned() === WEEKS));
+    title.replaceChildren(h('b', { text: `Неделя ${week}` }), h('span', { text: [start && `${fmtDay(start)}–${fmtDay(addDays(start, 6))}`, week === now && 'сейчас', w.unload && 'разгрузка'].filter(Boolean).join(', ') || `МЦ${w.meso}` }));
+    stats.replaceChildren(
+      stat(pct(w.pct), 'от 1ПМ'),
+      stat(num(w.reps), w.reps === null ? 'повторов' : plural(w.reps, 'повтор', 'повтора', 'повторов')),
+      stat(num(w.sets), w.sets === null ? 'подходов' : plural(w.sets, 'подход', 'подхода', 'подходов')));
+  }
+  show(pinned());
+
+  // Фазы: короткое имя цели (до двоеточия), повторы и что происходит с весами.
+  const phases = h('ol', { class: 'macro__phases' }, p.mesos.map((q) => h('li', { class: q.m === m ? 'is-on' : null },
+    h('b', { text: `МЦ${q.m}` }),
+    h('div', {},
+      h('span', { text: q.goal.split(':')[0].trim() || 'Цель не выбрана' }),
+      h('span', { class: 'muted', text: [
+        q.range ? `${q.range[0] === q.range[1] ? q.range[0] : q.range.join('–')} ${plural(q.range[1], 'повтор', 'повтора', 'повторов')}${q.fromRows ? '' : ' по схеме'}` : '',
+        q.fromRows ? MESO_SHAPES[q.shape] : q.rows ? 'нет упражнений с повторами' : 'упражнений пока нет',
+      ].filter(Boolean).join(', ') })),
+    h('b', { text: pct(q.pct) }))));
+
+  const legend = [now ? [h('i', { class: 'macro__key is-now' }), 'Сейчас'] : null, p.weeks.some((w) => w.unload) ? [h('i', { class: 'macro__key is-unload' }), 'Разгрузка'] : null].filter(Boolean);
+  const more = h('details', { class: 'macro__more', open: S.macroMore || null, ontoggle: (e) => { S.macroMore = e.target.open; } },
+    h('summary', { text: 'Как посчитано и таблица' }),
+    h('p', { class: 'small', text: 'Процент от 1ПМ — оценка по повторам и запасу (RIR), без запаса берём 2. Внутри мезоцикла считаем 1ПМ неизменным, поэтому процент идёт за весами; пустую неделю берём по соседней. Упражнения на время и расстояние не входят.' }),
+    h('p', { class: 'small', text: 'Тип определяем по средней интенсивности мезоциклов и по волнам внутри них. Разгрузка и лёгкая четвёртая неделя волной не считаются. Это план, а не факт из журнала.' }),
+    h('a', { class: 'macro__link', href: '#/ref/periodizaciya', text: 'Открыть статью о периодизации' }),
+    h('table', { class: 'table' },
+      h('thead', {}, h('tr', {}, ['Неделя', '% от 1ПМ', 'Повторы', 'Подходы'].map((t) => h('th', { scope: 'col', text: t })))),
+      h('tbody', {}, p.weeks.map((w) => h('tr', {}, h('td', { text: `${w.week}${w.unload ? ', разгрузка' : ''}` }), h('td', { text: pct(w.pct) }), h('td', { text: num(w.reps) }), h('td', { text: num(w.sets) }))))));
+
+  return box(macroText(c, p).map((text) => h('p', { class: 'macro__text', text })), read, plot,
+    legend.length ? h('p', { class: 'macro__legend' }, legend.map((x) => h('span', {}, x))) : null,
+    phases, more);
 }
 
 // Баланс движений, как внизу листа «Мезоцикл».
