@@ -705,6 +705,7 @@ a.back { text-decoration: none; }
 .macro__stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
 .macro__read b { display: block; font-size: 19px; line-height: 1.25; }
 .macro__read span { display: block; font-size: 12px; line-height: 1.4; color: var(--muted); }
+.macro .macro__fact { display: block; font-size: 12px; font-weight: 500; color: var(--ink); }
 .macro__week { flex: 1; min-width: 0; }
 .macro__week span { font-size: 14px; }
 .macro__plot { position: relative; }
@@ -717,22 +718,25 @@ a.back { text-decoration: none; }
 .macro__cap { display: flex; align-items: center; gap: 8px; padding: 8px 8px 4px; font-size: 12px; }
 .macro__max { margin-left: auto; color: var(--muted); }
 .macro__key { flex: none; width: 12px; height: 12px; border-radius: 2px; background: var(--ink); }
-.macro__key--line { height: 2px; background: var(--blue); }
+.macro__key.is-plan { background: var(--blue); }
 .macro__key.is-now { border-radius: 50%; background: none; box-shadow: inset 0 0 0 2px var(--track); }
 .macro__line { height: 96px; margin: 4px 0 8px; }
 .macro__line svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .macro__line path { fill: none; stroke: var(--blue); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.macro__line path.is-fact { stroke: var(--ink); }
 .macro__tick { position: absolute; inset: 0 0 auto; padding: 0 8px; border-top: 1px solid var(--line); font-size: 12px; line-height: 16px; color: var(--muted); }
 .macro__tick--low { inset: auto 0 0; border-top: 0; border-bottom: 1px solid var(--line); }
 .macro__tick.is-right { text-align: right; }
 .macro__dot { position: absolute; width: 10px; height: 10px; margin: -5px; border-radius: 50%; background: var(--blue); box-shadow: 0 0 0 2px var(--surface); }
 .macro__dot.is-unload { background: var(--surface); box-shadow: inset 0 0 0 2px var(--blue), 0 0 0 2px var(--surface); }
+.macro__dot.is-fact { width: 6px; height: 6px; margin: -3px; background: var(--ink); box-shadow: 0 0 0 1px var(--surface); } /* внутри точки плана, когда совпали */
 .macro__dot.is-on { transform: scale(1.4); }
 .macro__bars, .macro__nums, .macro__hits { grid-template-columns: repeat(12, 1fr); }
 .macro__bars { display: grid; height: 64px; border-bottom: 1px solid var(--line-strong); }
-.macro__bars span { display: flex; align-items: flex-end; justify-content: center; min-height: 0; }
-.macro__bars i { width: 60%; max-width: 24px; background: var(--ink); border-radius: 4px 4px 0 0; }
-.macro__bars i.is-unload, .macro__key.is-unload { background: var(--surface); box-shadow: inset 0 0 0 2px var(--ink); }
+.macro__bars span { position: relative; display: flex; align-items: flex-end; justify-content: center; min-height: 0; }
+.macro__bars i { width: 60%; max-width: 24px; background: var(--blue); border-radius: 4px 4px 0 0; }
+.macro__bars i.is-unload, .macro__key.is-unload { background: var(--surface); box-shadow: inset 0 0 0 2px var(--blue); }
+.macro__bars i.is-fact { position: absolute; bottom: 0; width: 28%; max-width: 12px; background: var(--ink); border-radius: 2px 2px 0 0; box-shadow: 0 0 0 1px var(--surface); }
 .macro__none { margin: 0; padding: 0 8px 8px; font-size: 14px; color: var(--muted); }
 .macro__nums { display: grid; padding: 4px 0; font-size: 12px; text-align: center; color: var(--muted); }
 .macro__nums b { display: inline-block; min-width: 24px; line-height: 24px; border-radius: 12px; font-weight: 500; }

@@ -640,3 +640,54 @@ export function periodization(client, scheme, rows) {
     volume: loadShape(vol.map((v) => (v / Math.max(...vol)) * 100), 10),
   };
 }
+
+// Факт из журнала той же меркой, что и план: по неделям { reps, pct }, null — недели ещё не было.
+// Интенсивность недели — плановая, умноженная на «сделано к плану» по записанным упражнениям:
+// так пропущенное упражнение уменьшает объём, но не искажает интенсивность.
+// Число подходов журнал не хранит, поэтому берём его из плана.
+export function planFact(client, scheme, rows, logs, plan, today = new Date()) {
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const own = logs.filter(inCycle(client));
+  const now = weekInfo(client.start_date, today).week;
+  const has = (v) => v !== null && v !== undefined && v !== '';
+  const weeks = plan.weeks.map((w) => {
+    const mine = own.filter((l) => l.week === w.week);
+    // Неделя прошла без записей — это ноль, а не «нет данных», если журнал вообще ведут.
+    if (!mine.length) return own.length && w.week < now && w.reps ? { reps: 0, pct: null } : null;
+    const rir = rirOf(mesoInfo(client, scheme, w.meso).rir);
+    let reps = 0, counted = 0, planTon = 0, factTon = 0, loaded = 0, free = 0, freeSets = 0;
+    for (const l of mine) {
+      const r = byId.get(l.plan_row_id) || rows.find((x) => x.meso === w.meso && x.workout === l.workout && x.name === l.name);
+      const range = r && repRange(r.reps), p = r && planFor(r, w.week, client, scheme);
+      if (!range || !p.sets) continue;
+      const done = has(l.reps) ? Number(l.reps) : mid(range);
+      counted += 1;
+      reps += p.sets * done;
+      if (r.name !== l.name) continue; // упражнение заменили: вес сравнивать не с чем
+      const load = weekLoads(r)[wimOf(w.week) - 1];
+      const goal = p.weight || (load && p.unload ? roundHalf(load * Number(client?.unload_factor ?? 0.9)) : load);
+      if (goal) {
+        if (!has(l.weight)) continue;
+        const n = p.sets * mid(range);
+        planTon += n * goal; factTon += n * Number(l.weight); loaded += p.sets;
+      } else if (has(l.reps)) {
+        // Веса в плане нет: сравниваем, насколько тяжёлым был подход, по повторам и запасу.
+        free += p.sets * (estPct(done, has(l.rir) ? Number(l.rir) : rir) / estPct(mid(range), rir)); freeSets += p.sets;
+      }
+    }
+    if (!counted) return null;
+    const k = loaded + freeSets ? ((planTon ? (factTon / planTon) * loaded : 0) + free) / (loaded + freeSets) : null;
+    return { reps: Math.round(reps), pct: k === null || w.pct === null ? null : Math.min(100, w.pct * k) };
+  });
+  // Итог только по законченным неделям: текущая ещё идёт.
+  const past = plan.weeks.map((w, i) => ({ ...w, fact: weeks[i] })).filter((w) => w.week < now && w.fact && w.reps);
+  const heavy = past.filter((w) => w.fact.pct !== null);
+  return {
+    weeks, any: weeks.some(Boolean), past: past.map((w) => w.week),
+    volume: past.length ? past.reduce((s, w) => s + w.fact.reps, 0) / past.reduce((s, w) => s + w.reps, 0) : null,
+    pct: heavy.length ? { plan: mean(heavy.map((w) => w.pct)), fact: mean(heavy.map((w) => w.fact.pct)) } : null,
+    shift: heavy.length ? mean(heavy.map((w) => w.fact.pct / w.pct - 1)) : null,
+    less: past.filter((w) => w.fact.reps < w.reps * 0.8).map((w) => w.week),
+    lighter: heavy.filter((w) => w.fact.pct < w.pct * 0.95).map((w) => w.week),
+  };
+}
