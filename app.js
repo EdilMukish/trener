@@ -3,7 +3,7 @@ import {
   WEEKS, MESO_WEEKS, WORKOUTS, PLACES, FLAGS, FMS_TESTS, CLIENT_FORMATS, formatOf, placeOf, selfLogs,
   isoDate, fmtDay, toDate, addDays, weekInfo, mesoOf, wimOf, weekStart, mesoInfo, weekMeta,
   planFor, fmtPlan, fmtWeight, targetReps, weightHint, fmsResult, activeFlags, rowWarnings, parqStatus,
-  LEVELS, levelName, levelNum, levelOrder, equipOf, equipList, MUSCLES, exMatch, exerciseTrends, attendance, clientStatus, shortName, rowsFor, workoutsWithRows, daysBetween,
+  LEVELS, levelName, levelNum, levelOrder, equipOf, equipList, MUSCLES, exMatch, exerciseTrends, attendance, FLAT, strengthSince, planProgress, weekBoard, nextStep, records, dayFull, fmtLong, fmtRange, clientStatus, shortName, rowsFor, workoutsWithRows, daysBetween,
   PICK_NAME, isPlaceholder, isUnload, nextWorkout, trainingDays, weekday, dayName, inCycle, nextCycle, repsUnit, trainerContact, periodization, planFact,
 } from './logic.js';
 import { PREP_KINDS, prepFor, prepOptions, prepWarn, insertPrep } from './prep.js';
@@ -11,7 +11,7 @@ import { demoApi } from './demo.js';
 import { runTour } from './tour.js';
 import { nameEn, nameRu, youtubeSearch, nameHas, norm } from './names-en.js';
 
-const APP_VERSION = 'v55'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v56'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -37,7 +37,9 @@ const S = {
   macroWeek: {},    // выбранная неделя на графике макроцикла
   macroMore: false, // раскрыта таблица макроцикла
   logSel: {},       // выбор недели/тренировки в журнале
-  allAlerts: false, // на главной показаны все клиенты с сигналами
+  day: '',          // выбранный день в «Неделе» на главной
+  fold: {},         // развёрнутые строки в списке этого дня
+  attn: false,      // на главной только те, кто требует внимания
   libQ: '',
   libPattern: '', libPlace: '', libLevel: '', libEquip: '', libMuscle: '',
 };
@@ -70,11 +72,29 @@ const ICONS = {
   down: 'M12 5v14M6 13l6 6 6-6', up: 'M12 19V5M6 11l6-6 6 6', x: 'M6 6l12 12M18 6L6 18',
   fill: 'M4 12h14M13 6l6 6-6 6', back: 'M15 6l-6 6 6 6', alert: 'M12 8v5M12 16.5v.5M10.3 3.9 2.6 17.4A2 2 0 0 0 4.3 20.4h15.4a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z',
   copy: 'M9 9h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1ZM5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1',
-  next: 'M9 6l6 6-6 6', prev: 'M15 6l-6 6 6 6', check: 'M5 12.5l4.5 4.5L19 7',
+  next: 'M9 6l6 6-6 6', prev: 'M15 6l-6 6 6 6', chevDown: 'M6 9l6 6 6-6', check: 'M5 12.5l4.5 4.5L19 7',
   cal: 'M8 3v3M16 3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z',
   more: 'M5 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2ZM12 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2ZM19 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z',
   book: 'M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20M8 7h8',
   clock: 'M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z', info: 'M12 11v5M12 8v.5M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
+  // Где тренируется и кто отмечает.
+  dumbbell: 'M6 7a1 1 0 0 1 1-1h1a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V7ZM15 7a1 1 0 0 1 1-1h1a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-1a1 1 0 0 1-1-1V7ZM6 9H3.5v6H6M18 9h2.5v6H18M9 12h6', home: 'M4 11l8-7 8 7M6 9.5V20h12V9.5M10 20v-5h4v5',
+  tree: 'M12 3l5 6.5h-3l4 6H6l4-6H7L12 3ZM12 15.5V21', laptop: 'M5 16V6.5A1.5 1.5 0 0 1 6.5 5h11A1.5 1.5 0 0 1 19 6.5V16M2.5 19h19',
+  phone: 'M8 3h8a1.5 1.5 0 0 1 1.5 1.5v15A1.5 1.5 0 0 1 16 21H8a1.5 1.5 0 0 1-1.5-1.5v-15A1.5 1.5 0 0 1 8 3ZM11 18h2',
+  pencil: 'M4 20l1-4L16 5l3 3L8 19l-4 1ZM14 7l3 3',
+  // Сигналы и состояния.
+  checkCircle: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM8 12.5l2.8 2.8L16.5 9.5', xCircle: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM9 9l6 6M15 9l-6 6',
+  alertCircle: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 7.5v5.5M12 16v.5', bolt: 'M13 3L5 13.5h6L10 21l9-11h-6V3Z',
+  trendUp: 'M3 17l6-6 4 4 8-8M15 7h6v6', trendDown: 'M3 7l6 6 4-4 8 8M15 17h6v-6', equal: 'M5 9h14M5 15h14',
+  trophy: 'M8 4h8v5a4 4 0 0 1-8 0V4ZM8 6H5a3 3 0 0 0 3 5M16 6h3a3 3 0 0 1-3 5M12 13v4M10 17h4M8 20h8',
+  comment: 'M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-9l-4.5 3.5V17H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z', send: 'M21 3l-7 18-3.5-7.5L3 10l18-7ZM10.5 13.5L21 3',
+  play: 'M7 5l12 7-12 7V5Z', flag: 'M5 21V4M5 4.5h12l-2.5 4 2.5 4H5', hourglass: 'M7 3h10M7 21h10M8 3v4l4 5 4-5V3M8 21v-4l4-5 4 5v4',
+  listPlus: 'M4 7h11M4 12h8M4 17h8M18 13v7M14.5 16.5h7', repeat: 'M4 12a8 8 0 0 1 14-5.3M19 3v4.5h-4.5M20 12a8 8 0 0 1-14 5.3M5 21v-4.5h4.5',
+  shield: 'M12 3l8 3v5c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6l8-3ZM12 8.5v6M9 11.5h6',
+  // Действия.
+  plus: 'M12 5v14M5 12h14', search: 'M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0ZM15.5 15.5L20 20', archive: 'M4 4h16v5H4V4ZM5.5 9v11h13V9M10 13h4',
+  share: 'M12 15V3.5M8 7l4-4 4 4M8 11H6v10h12V11h-2', form: 'M9 3.5h6v3H9v-3ZM9 5H6v16h12V5h-3M9 12h6M9 16h4',
+  swap: 'M4 8h15M15.5 4.5L19 8l-3.5 3.5M20 16H5M8.5 12.5L5 16l3.5 3.5',
 };
 function icon(name, label) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -88,21 +108,54 @@ function icon(name, label) {
 }
 const markLanes = () => h('span', { class: 'mark__lanes', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'));
 
-// Дорожка из 12 недель на карточке клиента.
-function lane(c, st) {
-  const scheme = schemeOf(c);
-  const cells = Array.from({ length: WEEKS }, (_, i) => {
-    const w = i + 1;
-    const cls = [st.started && (st.finished || w < st.week) ? 'is-done' : '', st.started && !st.finished && w === st.week ? 'is-now' : '', weekMeta(c, scheme, w).type === 'Разгрузка' ? 'is-unload' : ''].filter(Boolean).join(' ');
-    return h('i', { class: cls || null, title: `Неделя ${w}` });
-  });
-  return h('div', {}, h('div', { class: 'lane', 'aria-label': st.started ? `Неделя ${Math.min(st.week, WEEKS)} из ${WEEKS}` : 'Программа ещё не началась' }, cells));
+// Инициалы вместо фото: «Айгерим Сапарова» → «АС».
+const initials = (name) => String(name || '').trim().split(/\s+/).slice(0, 2).map((x) => x[0] || '').join('').toUpperCase();
+const avatar = (name, cls = '', badge = null) => h('span', { class: `av${cls ? ` ${cls}` : ''}`, 'aria-hidden': 'true' },
+  initials(name), badge ? h('span', { class: 'av__badge' }, icon(badge)) : null);
+
+// Значок вместо слова. Для скринридера и подсказки мышью слова остаются.
+const sig = (name, label, text = null, cls = '') => h('span', { class: `sig${cls ? ` ${cls}` : ''}`, role: 'img', 'aria-label': label, 'data-tip': label },
+  icon(name), text === null ? null : h('span', { text }));
+const FMT_ICON = { gym: 'dumbbell', home: 'home', outdoor: 'tree', remote: 'laptop' };
+const PLACE_ICON = { Зал: 'dumbbell', Дом: 'home', Площадка: 'tree' };
+const STEP_ICON = { parq: 'shield', pain: 'bolt', meso: 'listPlus', regress: 'trendDown', program: 'listPlus', date: 'cal', send: 'send', write: 'comment', note: 'comment', prep: 'listPlus', restart: 'repeat', ok: 'checkCircle', wait: 'hourglass' };
+
+// Сигнал коротко: значок говорит, о чём он, словами остаётся то, что значком не скажешь.
+function signal(a) {
+  switch (a.kind) {
+    case 'parq': return ['shield', 'нужен допуск врача'];
+    case 'meso': return ['listPlus', `МЦ${a.meso} без программы`];
+    case 'idle': return ['clock', a.days === null ? (a.self ? 'отметок пока нет' : 'тренировок не было') : `${a.days} дн. ${a.self ? 'без отметок' : 'без тренировок'}`];
+    case 'pain': return ['bolt', `боль 4+, ${a.n} ${plural(a.n, 'раз', 'раза', 'раз')}`];
+    case 'regress': return ['trendDown', a.names];
+    case 'note': return ['comment', `«${a.said}»${a.more ? ` +${a.more}` : ''}`];
+    case 'prep': return ['listPlus', `пора готовить МЦ${a.meso}`];
+    case 'finished': return ['flag', '12 недель пройдены'];
+    case 'program': return ['listPlus', 'программы нет'];
+    case 'send': return ['send', 'программа не отправлена'];
+    default: return ['info', a.text];
+  }
 }
 
-const chip = (text, tone = '') => (!tone || tone === 'muted' || tone === 'strong'
+// После «из N»: 1 и 21 — «тренировки», остальное — «тренировок».
+const ofWorkouts = (n) => plural(n, 'тренировки', 'тренировок', 'тренировок');
+
+// 12 недель столбиками: высота — доля сделанных тренировок, оранжевая — текущая неделя.
+function weekBars(pp, cls = '') {
+  const label = pp.started ? `Неделя ${Math.min(pp.week, WEEKS)} из ${WEEKS}, сделано ${pp.done} из ${pp.due} ${ofWorkouts(pp.due)}` : 'Программа ещё не началась';
+  const tip = (w) => (w.state === 'next' ? 'впереди' : w.state === 'blank' || w.state === 'miss' ? 'записей нет' : `${w.fact} из ${w.plan}`);
+  const flat = pp.weeks.every((w) => w.state === 'next' || w.state === 'blank');
+  return h('div', { class: `wk${cls}${flat ? ' wk--flat' : ''}`, role: 'img', 'aria-label': label }, pp.weeks.map((w, i) => h('i', {
+    class: `is-${w.state}${w.unload ? ' is-unload' : ''}`,
+    style: `--i:${i};--r:${w.ratio}`,
+    title: `Неделя ${w.week}${w.unload ? ', разгрузка' : ''}: ${tip(w)}`,
+  })));
+}
+
+const chip = (text, tone = '', ic = null, label = null) => (!tone || tone === 'muted' || tone === 'strong'
   // Обычная подпись — серый текст; пилюля только у статусов, где цвет что-то значит.
   ? h('span', { class: `meta${tone === 'strong' ? ' meta--strong' : ''}`, text })
-  : h('span', { class: `chip chip--${tone}`, text }));
+  : h('span', { class: `chip chip--${tone}`, role: ic ? 'img' : null, 'aria-label': ic ? label : null, 'data-tip': ic ? label : null }, ic ? icon(ic) : null, text));
 // Уровень упражнения: столбики и слово. Без цвета: жёлтый и красный в кабинете значат «проблема».
 const levelTag = (n) => h('span', { class: 'lvl' },
   h('span', { class: 'lvl__bars', 'aria-hidden': 'true' }, [1, 2, 3].map((i) => h('i', { class: i <= n ? 'is-on' : null }))), levelName(n));
@@ -628,6 +681,8 @@ function render(quiet = false) {
   // Лента фильтров не должна отматываться в начало после нажатия на чип.
   const strip = '.seg--filter, .ref-seg', sx = app.querySelector(strip)?.scrollLeft;
   lastKey = key;
+  // Графики вырастают один раз, когда экран открывают, а не после каждого нажатия.
+  app.classList.toggle('is-enter', !keep);
   // Пустые части (null) пропускаем, иначе браузер печатает их словом «null».
   app.replaceChildren(...parts.flat(Infinity).filter((x) => x !== null && x !== undefined && x !== false));
   window.scrollTo({ top: keep ? y : 0 });
@@ -731,13 +786,14 @@ function skPage() {
 }
 // Кнопка на время запроса: сразу не нажимается повторно, через 100 мс — кружок и подпись «…ю».
 async function busy(btn, label, fn) {
-  const old = btn.textContent;
+  const kids = [...btn.childNodes];
+  const solo = btn.classList.contains('icon');
   btn.setAttribute('aria-busy', 'true');
-  const t = setTimeout(() => { btn.disabled = true; btn.classList.add('is-loading'); btn.textContent = label; }, 100);
+  const t = setTimeout(() => { btn.disabled = true; btn.classList.add('is-loading'); if (!solo) btn.textContent = label; }, 100);
   try { return await fn(); } finally {
     clearTimeout(t);
     btn.removeAttribute('aria-busy'); btn.disabled = false; btn.classList.remove('is-loading');
-    if (btn.textContent === label) btn.textContent = old;
+    if (!solo && btn.textContent === label) btn.replaceChildren(...kids);
   }
 }
 
@@ -770,65 +826,98 @@ function pager(total, page, per, onPage) {
 }
 
 // ---------- Главная ----------
-// «Кто сегодня»: по дням из схемы плюс те, кому уже записали тренировку этим днём.
-function todayList(clients, t) {
-  const iso = isoDate(t);
-  return clients.flatMap((c) => {
-    const rows = programOf(c);
-    const logs = logsOf(c);
-    const done = logs.find((l) => l.date === iso);
-    const wi = weekInfo(c.start_date, t);
-    const planned = wi.started && !wi.finished && trainingDays(c, schemeOf(c), wi.week).some((d) => isoDate(d) === iso);
-    if (!done && !planned) return [];
-    const week = done?.week || wi.week;
-    const workout = nextWorkout(rows, logs, mesoOf(week), iso) || done?.workout;
-    return workout ? [{ c, week, workout, done: !!done, place: placeOf(c, mesoOf(week), workout) }] : [];
-  }).sort((a, b) => a.done - b.done || a.c.name.localeCompare(b.c.name, 'ru'));
-}
-
-// Из «Сегодня» тренер идёт сразу в запись. Уже записанное и самостоятельных открываем в журнале.
-function openToday({ c, week, done }) {
+// Из «Недели» тренер идёт сразу в запись; всё остальное открываем в журнале.
+function openDay(c, week, record) {
   delete S.meso[c.id];
-  if (done || selfLogs(c)) S.tab[c.id] = 'history';
+  if (!record) S.tab[c.id] = 'history';
   else { S.tab[c.id] = 'log'; S.logSel[c.id] = { week, workout: null, date: isoDate(today()) }; }
   go(`#/c/${c.id}`);
 }
 
-function todayBlock(clients, t) {
-  const list = todayList(clients, t);
-  // Пока ни у кого нет программы с датой старта, спрашивать «кто сегодня» не о чем.
-  if (!list.length && !clients.some((c) => c.start_date && programOf(c).length)) return null;
-  return h('div', {},
-    h('div', { class: 'section' }, h('h2', { class: 'h2', text: 'Сегодня' }), h('span', { class: 'muted', text: `${dayName(weekday(t))} ${fmtDay(t)}` })),
-    list.length ? h('div', { class: 'alerts today' }, list.map((x) => h('button', { class: 'alert alert--today', onclick: () => openToday(x) },
-      h('span', {}, h('b', { text: x.c.name }), h('span', { class: 'muted', text: `${x.workout}, ${x.place}` })),
-      x.done ? chip('Записана', 'good') : h('span', { class: 'muted small', text: selfLogs(x.c) ? 'самостоятельно' : 'записать' }),
-      icon('next'))))
-      : h('p', { class: 'muted', style: 'margin:0', text: 'По расписанию сегодня никого.' }));
-}
+const DAY_STATE = { done: 'проведена', missed: 'нет записи', today: 'ждёт сегодня', planned: 'по плану' };
+const STATE_ICON = { done: 'checkCircle', missed: 'xCircle', today: 'phone', planned: 'clock' };
+const BADGE = { done: 'check', missed: 'x' };
+const upperFirst = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
-// Один клиент — одна карточка, все его сигналы внутри.
-function alertsBlock(alerts) {
-  const groups = new Map();
-  for (const { c, a } of alerts) {
-    if (!groups.has(c.id)) groups.set(c.id, { c, list: [] });
-    groups.get(c.id).list.push(a);
-  }
-  if (!groups.size) return null;
-  const all = [...groups.values()];
-  const limit = matchMedia('(max-width: 767.98px)').matches ? 3 : 9;
-  const shown = S.allAlerts ? all : all.slice(0, limit);
-  return h('div', {},
-    h('div', { class: 'section' }, h('h2', { class: 'h2', text: 'Требуют внимания' }), chip(String(all.length))),
-    h('div', { class: 'alerts' }, shown.map(({ c, list }) => {
-      const a = list[0];
-      // Справочное («не отправлена») не добавляет строк туда, где есть что-то срочнее: оно видно в таблице ниже.
-      const urgent = list.filter((x) => x.tone !== 'info' || x.kind === 'note');
-      const lines = urgent.length ? urgent : list;
-      return h('button', { class: `alert alert--${a.tone}`, onclick: () => openClient(c, a) }, icon(a.tone === 'info' ? 'info' : a.tone === 'warn' ? 'clock' : 'alert'),
-        h('span', {}, h('b', { text: c.name }), lines.map((x) => h('span', { class: 'muted alert__line', text: x.text }))));
-    })),
-    all.length > limit ? h('button', { type: 'button', class: 'btn btn--ghost btn--small', 'data-more': true, 'aria-expanded': String(!!S.allAlerts), text: S.allAlerts ? 'Свернуть' : `Показать всех: ${all.length}`, onclick: () => { S.allAlerts = !S.allAlerts; render(); document.querySelector('[data-more]')?.focus({ preventScroll: true }); } }) : null);
+// Больше четырёх человек в дне: вместо кружков счётчики, чтобы пропуски не прятались и инициалы не путались.
+const BUSY = 4;
+const LIST_MAX = 5; // столько ждущих видно в списке дня, остальные под строкой «Ещё»
+const TALLY = [['done', 'check', 'проведено'], ['missed', 'x', 'нет записи'], ['today', 'clock', 'ждут'], ['planned', 'clock', 'по плану']];
+
+// Неделя по дням: кружки или счётчики, рядом список выбранного дня с кнопкой записи.
+function weekCard(clients, t) {
+  const days = weekBoard([...clients].sort((a, b) => a.name.localeCompare(b.name, 'ru'))
+    .map((c) => ({ client: c, scheme: schemeOf(c), rows: programOf(c), logs: logsOf(c) })), t);
+  const all = days.flatMap((d) => d.items);
+  // Пока ни у кого нет программы с датой старта, смотреть не на что.
+  if (!all.length && !clients.some((c) => c.start_date && programOf(c).length)) return null;
+  const now = isoDate(t);
+  if (!days.some((d) => d.iso === S.day)) S.day = now;
+  const sel = days.find((d) => d.iso === S.day);
+
+  const dayBtn = (d) => {
+    const tally = d.items.length > BUSY
+      ? TALLY.map(([state, ic, word]) => ({ state, ic, word, n: d.items.filter((x) => x.status === state).length })).filter((x) => x.n) : null;
+    const summary = tally ? tally.map((x) => `${x.word} ${x.n}`).join(', ')
+      : d.items.map((x) => `${x.client.name}, ${DAY_STATE[x.status]}`).join('; ') || 'никого';
+    return h('button', {
+      type: 'button', class: `wday${d.iso === sel.iso ? ' is-on' : ''}${d.iso === now ? ' is-today' : ''}`,
+      'aria-pressed': String(d.iso === sel.iso),
+      'aria-label': `${upperFirst(dayFull(d.date))}, ${fmtLong(d.date)}: ${summary}`,
+      'data-tip': tally ? upperFirst(summary) : null,
+      onclick: () => { S.day = d.iso; render(); },
+    },
+    h('span', { class: 'wday__wd', text: dayName(weekday(d.date)) }),
+    h('b', { class: 'wday__n', text: d.date.getDate() }),
+    tally ? tally.map((x) => h('span', { class: `tally is-${x.state}`, 'aria-hidden': 'true' }, icon(x.ic), x.n))
+      : d.items.map((x) => avatar(x.client.name, `av--${x.status}`, BADGE[x.status])));
+  };
+
+  const who = (x) => {
+    const record = x.status === 'today' && !selfLogs(x.client);
+    const place = x.workout ? placeOf(x.client, mesoOf(x.week), x.workout.split(', ')[0]) : null;
+    const fmt = formatOf(x.client);
+    return h('li', {},
+      h('button', { type: 'button', class: 'dlist__who', onclick: () => openDay(x.client, x.week, false) },
+        avatar(x.client.name, `av--${x.status}`),
+        h('span', { class: 'dlist__text' }, h('b', { text: x.client.name }),
+          h('span', { class: 'muted small dlist__sub' },
+            place ? [h('span', { text: x.workout }), sig(PLACE_ICON[place], place)] : sig(FMT_ICON[fmt.id], fmt.label)))),
+      record
+        ? h('button', { type: 'button', class: 'btn btn--primary btn--small', text: 'Записать', 'aria-label': `Записать тренировку: ${x.client.name}`, onclick: () => openDay(x.client, x.week, true) })
+        : sig(STATE_ICON[x.status], x.status === 'today' ? 'Отмечает сам, отметки пока нет' : upperFirst(DAY_STATE[x.status]), null, `dlist__state is-${x.status}`));
+  };
+
+  // Кого ещё надо записать — сверху: сначала те, кого записываешь ты.
+  const mine = (x) => x.status === 'today' && !selfLogs(x.client);
+  const rest = sel.items.filter((x) => x.status !== 'done').sort((a, b) => mine(b) - mine(a));
+  const closed = sel.items.filter((x) => x.status === 'done');
+  // В загруженный день проведённые и длинная очередь сворачиваются в одну строку, чтобы клиенты не уезжали вниз.
+  const foldClosed = sel.items.length > BUSY && closed.length > 1;
+  const cut = rest.length > LIST_MAX + 1 ? LIST_MAX : rest.length;
+  const fold = (key, label, ic, tone, items) => {
+    const open = S.fold[key] === sel.iso;
+    return [h('li', {}, h('button', { type: 'button', class: `dlist__fold${tone ? ` is-${tone}` : ''}`, 'aria-expanded': String(open), onclick: () => { S.fold[key] = open ? '' : sel.iso; render(); } },
+      icon(ic), h('span', { text: label }), h('span', { class: 'dlist__chev', 'aria-hidden': 'true' }, icon('chevDown')))),
+    open ? items.map(who) : null];
+  };
+  const [moreLabel, moreIc] = sel.iso === now ? ['Ещё ждут', 'clock'] : sel.iso < now ? ['Ещё без записи', 'xCircle'] : ['Ещё по плану', 'clock'];
+
+  const done = all.filter((x) => x.status === 'done').length;
+  const range = fmtRange(days[0].date, days[6].date);
+  return h('section', { class: 'card week', 'aria-labelledby': 'week-h' },
+    h('div', { class: 'week__head' },
+      h('h2', { class: 'h2 week__title', id: 'week-h', 'aria-label': `Неделя ${range}` }, icon('cal'), range),
+      all.length ? sig('checkCircle', `Проведено ${done} из ${all.length} ${ofWorkouts(all.length)}`, `${done} из ${all.length}`, 'week__sum') : null),
+    h('div', { class: 'week__body' },
+      h('div', {}, h('div', { class: 'week__days' }, days.map(dayBtn))),
+      h('div', { class: 'dlist' },
+        h('h3', { class: 'dlist__h', text: `${sel.iso === now ? 'Сегодня' : upperFirst(dayFull(sel.date))}, ${fmtLong(sel.date)}` }),
+        sel.items.length
+          ? h('ul', {}, rest.slice(0, cut).map(who),
+            cut < rest.length ? fold('more', `${moreLabel}: ${rest.length - cut}`, moreIc, sel.iso < now ? 'bad' : null, rest.slice(cut)) : null,
+            foldClosed ? fold('done', `Проведено: ${closed.length}`, 'checkCircle', 'good', closed) : closed.map(who))
+          : h('p', { class: 'muted small', text: 'В этот день по расписанию никого.' }))));
 }
 
 // ---------- Тренажёр ----------
@@ -853,7 +942,7 @@ function startTour() {
   const named = (q, t) => [...document.querySelectorAll(q)].find((b) => b.textContent.trim() === t);
   const onClient = () => mine() && location.hash === `#/c/${mine().id}`;
   runTour([
-    { text: 'Начни с клиента. Нажми «Добавить клиента».', find: () => named('#app .section .btn', 'Добавить клиента'), done: () => !!inSheet('.sheet__foot') },
+    { text: 'Начни с клиента. Нажми «+ Клиент».', find: () => $('#app [data-tour="add-client"]'), done: () => !!inSheet('.sheet__foot') },
     { text: 'Имя уже вписано, остальное можно поменять потом. Сохрани.', find: () => inSheet('.sheet__foot .btn--primary'), done: onClient,
       enter: () => { const i = inSheet('input'); i.value = 'Учебный клиент'; i.dispatchEvent(new Event('input', { bubbles: true })); } },
     { text: 'Это анкета: здоровье и ограничения. С живым клиентом заполни её первой, а сейчас открой программу.', find: () => (onClient() ? named('#app [role=tab]', 'Программа') : null), done: () => S.tab[mine()?.id] === 'program' },
@@ -874,55 +963,58 @@ function startTour() {
 function viewHome() {
   const t = today();
   const clients = S.data.clients.filter((c) => !!c.archived === S.showArchived);
-  const status = new Map(clients.map((c) => [c.id, clientStatus(c, schemeOf(c), allLogsOf(c), t, rowsOf(c))]));
+  const info = new Map(clients.map((c) => {
+    const st = clientStatus(c, schemeOf(c), allLogsOf(c), t, rowsOf(c));
+    return [c.id, { st, step: nextStep(c, st, { hasProgram: programOf(c).length > 0, sent: sentTo(c) }) }];
+  }));
+  const needs = (c) => info.get(c.id).step.rank < 3;
+  const waiting = S.showArchived ? 0 : clients.filter(needs).length;
+  if (!waiting) S.attn = false; // разбирать некого: фильтр выключается сам
   const q = S.q.trim().toLowerCase();
-  const shown = clients.filter((c) => (!S.fmt || formatOf(c).id === S.fmt) && (!q || `${c.name} ${c.goal || ''}`.toLowerCase().includes(q)))
-    .sort((a, b) => a.name.localeCompare(b.name, 'ru'));
-
-  const alerts = [];
-  if (!S.showArchived) {
-    for (const c of clients) {
-      // Незаконченная подготовка: без программы или без ссылки клиент не начнёт.
-      if (!programOf(c).length) alerts.push({ c, a: { tone: 'info', text: 'Программа не составлена' } });
-      else if (!sentTo(c)) alerts.push({ c, a: { tone: 'info', text: 'Программа не отправлена клиенту' } });
-      for (const a of status.get(c.id).alerts) if (a.tone !== 'muted') alerts.push({ c, a });
-    }
-    const order = { bad: 0, warn: 1, info: 2 };
-    // Комментарий клиента важнее прочих справочных строк: на главной помещаются только 12.
-    const rank = (a) => (a.kind === 'note' ? 1.5 : order[a.tone]);
-    alerts.sort((x, y) => rank(x.a) - rank(y.a));
-  }
+  const shown = clients.filter((c) => (!S.attn || needs(c)) && (!S.fmt || formatOf(c).id === S.fmt) && (!q || `${c.name} ${c.goal || ''}`.toLowerCase().includes(q)))
+    // Сначала те, кому нужно внимание; в архиве срочного нет.
+    .sort((a, b) => (S.showArchived ? 0 : info.get(a.id).step.rank - info.get(b.id).step.rank) || a.name.localeCompare(b.name, 'ru'));
 
   const PER = 25;
   const page = Math.min(S.page || 1, Math.max(1, Math.ceil(shown.length / PER)));
   const empty = !S.data.clients.length
       ? emptyState('Клиентов пока нет', 'Добавь клиента, чтобы собрать ему программу на 12 недель и следить за прогрессом.', act('Добавить клиента', () => newClientSheet(), true), act('Пройти тренажёр', openTour))
-      : q || S.fmt
-        ? emptyState('Никого не нашлось', `${S.showArchived ? 'В архиве нет' : 'Нет'} клиентов${q ? ` по запросу «${S.q.trim()}»` : ''}${S.fmt ? ` в формате «${CLIENT_FORMATS.find((f) => f.id === S.fmt)?.label || S.fmt}»` : ''}.`,
-          act('Сбросить фильтры', () => { S.q = ''; S.fmt = ''; render(); }, true), S.showArchived ? null : act('Добавить клиента', () => newClientSheet()))
+      : q || S.fmt || S.attn
+        ? emptyState('Никого не нашлось', `${S.showArchived ? 'В архиве нет' : 'Нет'} клиентов${q ? ` по запросу «${S.q.trim()}»` : ''}${S.fmt ? ` в формате «${CLIENT_FORMATS.find((f) => f.id === S.fmt)?.label || S.fmt}»` : ''}${S.attn ? ' среди тех, кто требует внимания' : ''}.`,
+          act('Сбросить фильтры', () => { S.q = ''; S.fmt = ''; S.attn = false; render(); }, true), S.showArchived ? null : act('Добавить клиента', () => newClientSheet()))
         : S.showArchived
           ? emptyState('В архиве пусто', 'Сюда попадают клиенты, с которыми работа закончена. Их записи сохраняются.', act('К активным клиентам', () => { S.showArchived = false; render(); }, true))
           : emptyState('Все клиенты в архиве', 'Верни клиента из архива или добавь нового.', act('Открыть архив', () => { S.showArchived = true; render(); }), act('Добавить клиента', () => newClientSheet(), true));
-  const list = [dataTable('dt--clients', ['Клиент ↑', 'Формат', 'Программа', 'Тренировка', 'Сигналы', ''],
-    shown.slice((page - 1) * PER, page * PER).map((c) => clientRow(c, status.get(c.id))), empty),
+  const list = [dataTable('dt--clients', ['Клиент', '12 недель', 'Сила с начала', S.showArchived ? '' : 'Что сделать', ''],
+    shown.slice((page - 1) * PER, page * PER).map((c) => clientRow(c, info.get(c.id).st, info.get(c.id).step)), empty),
     pager(shown.length, page, PER, (p) => { S.page = p; render(); })];
 
   return [
     topBar(
-      h('button', { class: 'btn btn--small', onclick: () => go('#/lib'), text: 'Упражнения' }),
+      iconBtn('Открыть упражнения', 'dumbbell', () => go('#/lib')),
       refBook(),
       iconBtn('Выйти из кабинета', 'door', () => logout())),
-    S.showArchived ? null : todayBlock(clients, t),
-    alertsBlock(alerts),
+    S.showArchived ? null : weekCard(clients, t),
     h('div', { class: 'section' },
-      h('h2', { class: 'h2', text: S.showArchived ? 'Архив' : 'Клиенты' }),
+      h('div', { class: 'section__title' },
+        S.showArchived ? iconBtn('Вернуться к активным клиентам', 'back', () => { S.showArchived = false; render(); }, { class: 'icon section__back' }) : null,
+        h('h2', { class: 'h2', text: S.showArchived ? 'Архив' : 'Клиенты' }),
+        waiting ? h('button', { type: 'button', class: 'attention', 'aria-pressed': String(S.attn), 'aria-label': `Только требующие внимания: ${waiting}`, 'data-tip': `Только требующие внимания: ${waiting}`, onclick: () => { S.attn = !S.attn; S.page = 1; render(); } },
+          icon('alertCircle'), h('span', { text: waiting })) : null),
       h('div', { class: 'row' },
-        h('button', { class: 'btn btn--ghost btn--small', onclick: () => { S.showArchived = !S.showArchived; render(); }, text: S.showArchived ? 'Активные' : 'Архив' }),
-        h('button', { class: 'btn btn--primary btn--small', onclick: newClientSheet, text: 'Добавить клиента' }))),
-    h('label', { class: 'field', style: 'margin-bottom:8px' }, h('span', { text: 'Найти клиента' }),
-      h('input', { class: 'input', type: 'search', placeholder: 'Имя или цель, например «похудение»', value: S.q, oninput: (e) => { S.q = e.target.value; S.page = 1; rerenderList(); }, id: 'search' })),
-    h('div', { class: 'seg seg--filter', style: 'margin-bottom:8px' }, [['', 'Все'], ...CLIENT_FORMATS.map((f) => [f.id, f.label])].map(([id, t]) =>
-      h('button', { class: S.fmt === id ? 'is-active' : '', text: ((n) => `${t}${id && n ? ` · ${n}` : ''}`)(clients.filter((c) => formatOf(c).id === id).length), onclick: () => { S.fmt = id; S.page = 1; render(); } }))),
+        S.showArchived ? null : iconBtn('Открыть архив', 'archive', () => { S.showArchived = true; render(); }),
+        h('button', { type: 'button', class: 'btn btn--primary btn--small', 'data-tour': 'add-client', 'aria-label': 'Добавить клиента', onclick: newClientSheet }, icon('plus'), 'Клиент'))),
+    h('div', { class: 'search' }, icon('search'),
+      h('input', { class: 'input', type: 'search', 'aria-label': 'Найти клиента', placeholder: 'Имя или цель', value: S.q, oninput: (e) => { S.q = e.target.value; S.page = 1; rerenderList(); }, id: 'search' })),
+    h('div', { class: 'seg seg--filter', style: 'margin-bottom:8px' }, [['', 'Все'], ...CLIENT_FORMATS.map((f) => [f.id, f.label])].map(([id, label]) => {
+      const n = id ? clients.filter((c) => formatOf(c).id === id).length : 0;
+      const on = id ? S.fmt === id : !S.fmt && !S.attn; // «Все» горит, только когда показаны все
+      // Формат показан значком; у выбранного фильтра рядом появляется название.
+      return h('button', { type: 'button', class: on ? 'is-active' : '', 'aria-pressed': String(on), 'data-tip': id && !on ? label : null, onclick: () => { S.fmt = id; if (!id) S.attn = false; S.page = 1; render(); } },
+        id ? icon(FMT_ICON[id]) : null,
+        h('span', { class: id ? 'seg__l' : null, text: label }),
+        n ? h('span', { class: 'seg__n', text: n }) : null);
+    })),
     h('div', { id: 'list' }, list),
     S.showArchived ? null : contactBox(),
     S.showArchived || TOUR || !S.data.clients.length ? null : h('button', { class: 'btn btn--ghost btn--small tour-again', text: 'Пройти тренажёр', onclick: openTour }),
@@ -966,25 +1058,58 @@ function openClient(c, alert) {
   go(`#/c/${c.id}`);
 }
 
-function clientRow(c, st) {
-  const prog = !c.start_date ? chip('Нет программы', 'muted')
-    : !st.started ? chip(`Старт ${fmtDay(c.start_date)}`, 'info')
-      : st.finished ? chip('12 недель пройдено', 'good')
-        : chip(`Неделя ${st.week} из ${WEEKS} · МЦ${st.meso}`);
-  const last = !st.lastDate ? chip('Не было', 'muted')
-    : st.daysSince >= 5 ? chip(`${st.daysSince} дн. назад`, 'warn')
-      : chip(st.daysSince === 0 ? 'Сегодня' : `${st.daysSince} дн. назад`);
-  const setup = !programOf(c).length ? chip('Нет программы', 'info') : !sentTo(c) ? chip('Не отправлена', 'info') : null;
-  const sig = [setup, st.up ? chip(`↑ ${st.up}`, 'good') : null, st.down ? chip(`↓ ${st.down}`, 'bad') : null,
-    st.regress.length ? chip('Регресс', 'bad') : null, st.pain.length ? chip('Боль', 'bad') : null].filter(Boolean);
-  return dtRow(() => openClient(c), [
-    h('div', { class: 'dt__main' },
-      h('button', { class: 'dt__link', text: c.name }),
-      h('div', { class: 'muted small', text: [c.goal || 'Цель не указана', schemeOf(c)?.name].filter(Boolean).join(' · ') })),
-    h('div', { 'data-label': 'Формат' }, chip(formatOf(c).label, 'muted')),
-    h('div', { 'data-label': 'Программа' }, prog, c.start_date ? lane(c, st) : null),
-    h('div', { 'data-label': 'Тренировка' }, last),
-    h('div', { class: `dt__sig${sig.length ? '' : ' is-blank'}`, 'data-label': 'Сигналы' }, sig.length ? sig : chip('—', 'muted')),
+// Мини-график силы: вверх растёт, вниз падает, по полоске на упражнение.
+const ofExercises = (n) => plural(n, 'упражнения', 'упражнений', 'упражнений');
+function strengthMini(s, any) {
+  if (!s.rows.length) {
+    const why = any ? 'Сила: пока мало данных' : 'Сила: записей нет';
+    return h('span', { class: 'muted small mini__none', role: 'img', 'aria-label': why, 'data-tip': why, text: '—' });
+  }
+  const of = `из ${s.rows.length} ${ofExercises(s.rows.length)}`;
+  // Красным только когда падает половина упражнений или больше. Если меньше, значок серый: и не тревога, и не «всё растёт».
+  const [ic, tone, count, label] = s.down * 2 >= s.rows.length ? ['trendDown', 'bad', s.down, `Сила падает: ${s.down} ${of}`]
+    : s.up ? ['trendUp', s.down ? 'muted' : 'good', s.up, `Сила растёт: ${s.up} ${of}${s.down ? `, падает: ${s.down}` : ''}`]
+      : s.down ? ['trendDown', 'muted', s.down, `Сила падает: ${s.down} ${of}`] : ['equal', 'muted', null, 'Сила без изменений'];
+  const shown = s.rows.length > 12 ? [...s.rows.slice(0, 6), ...s.rows.slice(-6)] : s.rows;
+  return h('div', { class: 'mini' },
+    h('div', { class: 'mini__bars', 'aria-hidden': 'true' }, shown.map((x, i) => h('i', {
+      class: x.change > FLAT ? 'is-up' : x.change < -FLAT ? 'is-down' : null,
+      style: `--i:${i};--h:${Math.round(5 + Math.min(1, Math.abs(x.change) / 0.4) * 10)}px`,
+    }))),
+    sig(ic, label, count === null ? null : `${count} из ${s.rows.length}`, `mini__text is-${tone}`));
+}
+
+// «Что сделать»: значок дела и глагол; когда делать нечего, хватает одного значка.
+function todoCell(step) {
+  const quiet = step.kind === 'ok' || step.kind === 'wait';
+  return [
+    quiet ? sig(STEP_ICON[step.kind], step.text, null, `todo todo--solo is-${step.tone}`)
+      : h('b', { class: `todo is-${step.tone}` }, icon(STEP_ICON[step.kind]), h('span', { text: step.text })),
+    step.lines.slice(0, 3).map((a) => { const [ic, short] = signal(a); return sig(ic, a.text, short, 'todo__line'); }),
+    step.lines.length > 3 ? h('span', { class: 'todo__line', text: `и ещё ${step.lines.length - 3}` }) : null];
+}
+
+function clientRow(c, st, step) {
+  const scheme = schemeOf(c);
+  const logs = logsOf(c);
+  const fmt = formatOf(c);
+  // Под столбиками только то, чего на них не видно: номер недели и когда занимались.
+  const where = !c.start_date ? sig('cal', 'Нет даты старта', '—')
+    : !st.started ? sig('play', `Старт ${fmtDay(c.start_date)}`, fmtDay(c.start_date))
+      : st.finished ? sig('flag', '12 недель пройдено', '12 недель')
+        : sig('cal', `Неделя ${st.week} из ${WEEKS}`, `${st.week} из ${WEEKS}`);
+  const d = st.daysSince;
+  const when = !st.lastDate ? ['Тренировок ещё не было', '—'] : d === 0 ? ['Последняя тренировка сегодня', 'сегодня']
+    : d === 1 ? ['Последняя тренировка вчера', 'вчера'] : [`Последняя тренировка ${d} дн. назад`, `${d} дн. назад`];
+  return dtRow(() => openClient(c, step.from), [
+    h('div', { class: 'dt__main cr__main' }, avatar(c.name),
+      h('div', {},
+        h('button', { class: 'dt__link', text: c.name }),
+        h('div', { class: 'muted small cr__sub' }, sig(FMT_ICON[fmt.id], fmt.label), h('span', { text: c.goal || 'Цель не указана' })))),
+    h('div', { class: 'cr__weeks' }, weekBars(planProgress(c, scheme, logs, today())),
+      h('div', { class: 'muted small cr__meta' }, where, st.started && !st.finished ? sig('clock', when[0], when[1]) : null)),
+    h('div', { class: 'cr__force' }, strengthMini(strengthSince(exerciseTrends(logs, (w) => isUnload(c, scheme, w))), logs.length > 0)),
+    h('div', { class: 'cr__todo' }, S.showArchived ? null : todoCell(step)),
     h('span', { class: 'dt__chev', 'aria-hidden': 'true' }, icon('next'))]);
 }
 
@@ -1268,11 +1393,20 @@ function anketaBrief(c, flow) {
   const flags = activeFlags(c);
   const asym = fms.rows.filter((x) => x.asym).length;
   return [
-    ps.tone === 'bad' ? chip('PAR-Q: нужен допуск врача', 'bad') : null,
-    flags.length ? chip(`Ограничения: ${flags.join(', ')}`, 'warn') : null,
+    ps.tone === 'bad' ? chip('нужен допуск врача', 'bad', 'shield', 'PAR-Q: нужен допуск врача') : null,
+    flags.length ? chip(flags.join(', '), 'warn', 'alert', `Ограничения: ${flags.join(', ')}`) : null,
     fms.complete ? chip(`FMS ${fms.total} из 21${asym ? `, асимметрия в ${asym} ${plural(asym, 'тесте', 'тестах', 'тестах')}` : ''}`, fms.risk ? 'warn' : 'muted') : null,
-    flow.anketa ? null : chip('Анкета не заполнена', 'info'),
   ];
+}
+
+// Редкие и опасные действия убраны в меню: на телефоне шапка не должна занимать пол-экрана.
+function clientMenu(c) {
+  let wrap;
+  const item = (text, run, extra = '') => h('button', { type: 'button', class: `btn ${extra}`, text, onclick: async () => { wrap.remove(); await run(); } });
+  wrap = sheet(c.name, h('div', { class: 'menu' },
+    item(c.archived ? 'Вернуть из архива' : 'В архив', async () => { await save('clients', { id: c.id, archived: !c.archived }); render(); }),
+    item('Удалить клиента', () => deleteClient(c), 'btn--danger')),
+  (w) => [h('button', { type: 'button', class: 'btn btn--ghost', text: 'Закрыть', onclick: () => w.remove() })]);
 }
 
 function viewClient(c) {
@@ -1291,23 +1425,29 @@ function viewClient(c) {
     h('button', { class: 'back', onclick: () => open(sub.parent) }, icon('back'), TABS.find(([id]) => id === sub.parent)[1]),
     h('h1', { class: 'h2', style: 'margin:4px 0 8px', text: c.name }),
     parq ? h('p', { class: 'flow-warn', style: 'margin:0 0 8px', text: parq.text }) : null) : h('div', {},
-    h('button', { class: 'back', onclick: () => go('#/') }, icon('back'), 'Клиенты'),
-    h('div', { class: 'row', style: 'margin-top:8px;align-items:flex-start' },
-      h('div', { style: 'flex:1;min-width:220px' },
+    h('div', { class: 'navrow' },
+      h('button', { class: 'back', onclick: () => go('#/') }, icon('back'), 'Клиенты'),
+      h('div', { class: 'navrow__actions' },
+        // Точка на значке вместо подписи «Анкета не заполнена».
+        tab === 'profile' ? null : iconBtn(flow.anketa ? 'Открыть анкету' : 'Открыть анкету: не заполнена', 'form', () => open('profile'), flow.anketa ? {} : { class: 'icon icon--dot' }),
+        iconBtn('Поделиться ссылкой', 'share', (e) => shareSheet(c, e.currentTarget)),
+        iconBtn('Действия с клиентом', 'more', () => clientMenu(c)))),
+    h('div', { class: 'who' }, avatar(c.name, 'av--lg'),
+      h('div', {},
         h('h1', { class: 'h1', text: c.name }),
-        h('div', { class: 'muted', style: 'margin-top:8px', text: [c.goal, schemeOf(c)?.name].filter(Boolean).join(', ') || 'Цель не указана' })),
-      h('div', { class: 'row' },
-        tab === 'profile' ? null : h('button', { class: 'btn btn--small', onclick: () => open('profile'), text: 'Анкета' }),
-        h('button', { class: 'btn btn--small', onclick: (e) => shareSheet(c, e.currentTarget), text: 'Поделиться ссылкой' }),
-        h('button', { class: 'btn btn--ghost btn--small', text: c.archived ? 'Вернуть из архива' : 'В архив', onclick: async () => { await save('clients', { id: c.id, archived: !c.archived }); render(); } }),
-        h('button', { class: 'btn btn--ghost btn--danger btn--small', text: 'Удалить', onclick: () => deleteClient(c) }))),
+        h('div', { class: 'muted who__sub' },
+          sig(FMT_ICON[formatOf(c).id], formatOf(c).label, null, 'meta-ico'),
+          // В «Журнале» это видно в сводке, словами.
+          selfLogs(c) && tab !== 'history' ? sig('phone', 'Отмечает сам по ссылке', null, 'meta-ico') : null,
+          h('span', { text: [c.goal, schemeOf(c)?.name].filter(Boolean).join(', ') || 'Цель не указана' })))),
     h('div', { class: 'client__meta' },
-      chip(formatOf(c).label + (selfLogs(c) ? ', отмечает сам' : ''), 'muted'),
-      st.started && !st.finished ? chip(`Неделя ${st.week} из ${WEEKS}, МЦ${st.meso}`) : null,
-      !st.started && c.start_date ? chip(`Старт ${fmtDay(c.start_date)}`, 'info') : null,
+      // В «Журнале» неделя, боль и регресс уже на экране крупнее.
+      st.started && !st.finished && tab !== 'history' ? chip(`Неделя ${st.week} из ${WEEKS}, МЦ${st.meso}`) : null,
+      !st.started && c.start_date ? chip(fmtDay(c.start_date), 'info', 'play', `Старт ${fmtDay(c.start_date)}`) : null,
       anketaBrief(c, flow),
       // Комментарий клиента в пилюлю не кладём: он целиком виден в журнале. PAR-Q уже показывает anketaBrief.
-      st.alerts.filter((a) => a.kind !== 'note' && a.kind !== 'parq').map((a) => chip(a.text, a.tone === 'info' ? 'info' : a.tone))),
+      st.alerts.filter((a) => a.kind !== 'note' && a.kind !== 'parq' && !(tab === 'history' && /^(Боль|Регресс)/.test(a.text)))
+        .map((a) => { const [ic, short] = signal(a); return chip(short, a.tone, ic, a.text); })),
     st.finished && programOf(c).length ? h('div', { class: 'next-step' },
       h('p', { text: '12 недель пройдено. Новый цикл начнётся с упражнений последнего мезоцикла и рабочих весов.' }),
       h('button', { class: 'btn btn--primary', text: 'Начать новый цикл', onclick: () => cycleSheet(c) })) : null);
@@ -1320,11 +1460,10 @@ function viewClient(c) {
     h('button', { class: 'back', onclick: () => open(back) }, icon('back'), TABS.find(([id]) => id === back)[1]),
     h('h2', { class: 'h2', text: sub.title })) : null;
   const body = { log: tabLog, program: tabProgram, history: tabHistory, profile: tabProfile, ai: tabChat }[tab](c);
-  const top = topBar(h('button', { class: 'btn btn--ghost btn--small', onclick: () => go('#/lib'), text: 'Упражнения' }), refBook());
+  const top = topBar(iconBtn('Открыть упражнения', 'dumbbell', () => go('#/lib')), refBook());
   return logging ? [top, head, body] : [top, head, tabs, subHead, body];
 }
 
-// ---------- Вкладка «Журнал»: запись, история и прогресс ----------
 // Одна тренировка = записи одного дня по одной тренировке программы от одного автора.
 function sessionsOf(c) {
   const map = new Map();
@@ -1336,45 +1475,139 @@ function sessionsOf(c) {
   return [...map.values()].sort((a, b) => String(b.date).localeCompare(String(a.date)));
 }
 
+// ---------- Журнал: сначала выводы, потом список ----------
+// Где клиент сейчас — одним блоком, тут же запись тренировки.
+function journalSummary(c) {
+  const pp = planProgress(c, schemeOf(c), logsOf(c), today());
+  const last = allLogsOf(c).reduce((m, l) => (!m || l.date > m ? l.date : m), null);
+  const since = last ? daysBetween(last, today()) : null;
+  const where = !c.start_date ? 'Нет даты старта' : !pp.started ? `Старт ${fmtDay(c.start_date)}` : pp.finished ? '12 недель пройдено' : `Неделя ${pp.week} из ${WEEKS}`;
+  const when = since === null ? ['Тренировок ещё не было', 'ещё не было'] : since === 0 ? ['Последняя тренировка сегодня', 'сегодня']
+    : since === 1 ? ['Последняя тренировка вчера', 'вчера'] : [`Последняя тренировка ${since} дн. назад`, `${since} дн. назад`];
+  return h('section', { class: 'sum', 'aria-label': 'Сводка' },
+    h('div', { class: 'sum__top' },
+      h('div', { class: 'sum__main' }, pp.due
+        ? [h('p', { class: 'sum__sub', text: where }), sig('checkCircle', `${pp.done} из ${pp.due} ${ofWorkouts(pp.due)} по плану`, `${pp.done} из ${pp.due}`, 'sum__big')]
+        : h('p', { class: 'sum__title', text: where })),
+      weekBars(pp, ' wk--sum')),
+    h('div', { class: 'sum__foot' },
+      h('div', { class: 'sum__sub sum__facts' }, sig('clock', when[0], when[1]), selfLogs(c) ? sig('phone', 'Отмечает сам по ссылке', 'отмечает сам') : null),
+      h('button', { type: 'button', class: 'btn sum__btn', 'aria-label': 'Записать тренировку', onclick: () => { S.tab[c.id] = 'log'; render(); } }, icon('plus'), 'Записать')));
+}
+
+// Боль 4+ за две недели — сразу под сводкой, с заменой упражнения в одно нажатие.
+function painCard(c) {
+  const recent = allLogsOf(c).filter((l) => Number(l.pain) >= 4 && daysBetween(l.date, today()) <= 14)
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)) || b.pain - a.pain);
+  const top = recent[0];
+  if (!top) return null;
+  const times = new Set(recent.filter((l) => l.name === top.name).map((l) => l.date)).size;
+  const rows = programOf(c);
+  const meso = mesoOf(Math.min(Math.max(weekInfo(c.start_date, today()).week, 1), WEEKS));
+  const row = rows.find((r) => r.meso === meso && r.workout === top.workout && r.name === top.name);
+  const was = !row && rows.find((r) => r.id === top.plan_row_id && r.name !== top.name);
+  return h('section', { class: 'card pain' },
+    h('h2', { class: 'pain__head' }, icon('bolt'), `Боль ${top.pain} из 10`),
+    h('p', { class: 'small', text: [shortName(top.name), fmtDay(top.date), times > 1 ? `${times} ${plural(times, 'тренировка', 'тренировки', 'тренировок')} за 2 недели` : null].filter(Boolean).join(', ') }),
+    top.comment ? h('p', { class: 'small muted pain__note' }, icon('comment'), h('span', { class: 'sr-only', text: 'Комментарий: ' }), h('span', { text: `«${top.comment}»` })) : null,
+    row ? h('button', { type: 'button', class: 'btn btn--small', 'aria-label': 'Заменить упражнение', onclick: () => exercisePicker(c, row, placeOf(c, meso, row.workout)) }, icon('swap'), 'Заменить')
+      : was ? h('p', { class: 'small muted pain__note' }, icon('check'), h('span', { text: `В программе уже «${was.name}».` })) : null);
+}
+
+const pctText = (v) => { const n = Math.round(v * 100); return `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n)}%`; };
+
+// Сила с начала цикла: одна диаграмма вместо карточек, подробности по нажатию.
+function strengthBlock(c) {
+  const scheme = schemeOf(c);
+  const trends = exerciseTrends(logsOf(c), (w) => isUnload(c, scheme, w));
+  if (!trends.length) return null;
+  const s = strengthSince(trends);
+  const neg = Math.max(0, ...s.rows.map((t) => -t.change));
+  const span = Math.max(0.2, neg + Math.max(0, ...s.rows.map((t) => t.change)));
+  const zero = (neg / span) * 100;
+  const item = (t, i) => {
+    const last = t.pts[t.pts.length - 1];
+    const v = t.change;
+    const label = t.regress ? `Регресс: ${t.why}` : t.trend === 'up' ? 'К прошлой рабочей неделе растёт' : t.trend === 'down' ? 'Ниже прошлой рабочей недели'
+      : t.trend === 'flat' ? 'К прошлой рабочей неделе без изменений' : t.pts.length > 1 ? 'Пока не с чем сравнить' : 'Пока одна запись';
+    const tone = t.regress || t.trend === 'down' ? 'bad' : t.trend === 'up' ? 'good' : 'muted';
+    // Стрелка говорит «растёт» или «ниже», словами остаётся только с чем сравнили.
+    const [trendIc, short] = t.regress ? ['trendDown', label]
+      : t.trend ? [{ up: 'trendUp', down: 'trendDown', flat: 'equal' }[t.trend], 'к прошлой рабочей неделе'] : ['clock', label];
+    const rir = last.rir !== null && last.rir !== undefined && last.rir !== '' ? `, запас ${last.rir}` : '';
+    return h('details', { class: 'force', 'data-key': `force|${t.name}` },
+      h('summary', {},
+        h('span', { class: 'force__name' }, t.regress ? sig('trendDown', 'Регресс', null, 'force__flag') : null, shortName(t.name)),
+        // Пока сравнивать не с чем, вместо пустой шкалы — последний результат.
+        v === null ? h('span', { class: 'force__last', text: `${fmtWeight(last.weight)} × ${last.reps}` }) : [
+          h('span', { class: 'force__track', 'aria-hidden': 'true' }, h('u', { style: `left:${zero}%` }),
+            h('i', { class: v > FLAT ? 'is-up' : v < -FLAT ? 'is-down' : null, style: `--i:${i};${v < -FLAT ? `right:${100 - zero}%` : `left:${zero}%`};width:${(Math.abs(v) / span) * 100}%` })),
+          h('b', { class: 'force__val', text: pctText(v) })]),
+      h('div', { class: 'force__more' },
+        h('div', { class: 'small', text: `Неделя ${last.week}${last.deload ? ', разгрузка' : ''}: ${fmtWeight(last.weight)} × ${last.reps}${rir}` }),
+        sig(trendIc, label, short, `small force__trend is-${tone}`),
+        spark(t.line, tone === 'bad')));
+  };
+  // Как считается — по значку «i», чтобы абзац не висел под диаграммой.
+  const how = s.rows.length ? h('p', { class: 'muted small strength__note', hidden: !S.how, text: 'Расчётный максимум по весу, повторам и запасу. Разгрузочные недели не сравниваются. Регресс значит, что результат падает две рабочие недели подряд или запас упал при том же весе.' }) : null;
+  const howBtn = how ? iconBtn('Как считается', 'info', () => {
+    S.how = how.hidden;
+    how.hidden = !S.how;
+    howBtn.setAttribute('aria-expanded', String(S.how));
+  }, { 'aria-expanded': String(!!S.how) }) : null;
+  return h('section', { class: 'card strength' },
+    h('div', { class: 'strength__top' }, h('h2', { class: 'strength__h', text: 'Сила с начала цикла' }), howBtn),
+    how,
+    h('div', {}, [...s.rows, ...trends.filter((t) => t.change === null)].map(item)),
+    s.rows.length ? null : h('p', { class: 'muted small strength__note', text: 'Динамика появится, когда будет вторая рабочая неделя с записями.' }));
+}
+
 function tabHistory(c) {
   if (!programOf(c).length && !allLogsOf(c).length) return emptyState('Программа ещё пустая', 'Тренировки записываются по упражнениям программы. Сначала составь её.',
     act('Составить программу', () => { S.tab[c.id] = 'program'; render(); }, true));
   const all = sessionsOf(c);
   const more = S.histMore?.[c.id];
   const shown = more ? all : all.slice(0, 5);
-  const record = h('div', { class: 'next-step', style: 'margin-top:0' },
-    h('p', { text: selfLogs(c)
-      ? 'Клиент отмечает тренировки сам по своей ссылке. Тренировал лично? Запиши результат здесь.'
-      : 'Тренируешь лично? Записывай веса и повторы прямо на тренировке.' }),
-    h('button', { class: 'btn btn--primary', text: 'Записать тренировку', onclick: () => { S.tab[c.id] = 'log'; render(); } }));
+  const logs = logsOf(c);
+  const best = records(logs);
   const item = (s) => {
     const pain = Math.max(0, ...s.items.map((l) => Number(l.pain) || 0));
     const n = new Set(s.items.map((l) => l.name)).size;
+    const rec = s.items.some((l) => best.has(l.id));
     return h('details', { class: 'sess', 'data-key': `${s.date}|${s.workout || ''}` },
       h('summary', {},
         h('span', { class: 'sess__date num', text: fmtDay(s.date) }),
-        h('span', { class: 'sess__main' },
-          h('b', { text: s.workout || 'Тренировка' }),
-          h('span', { class: 'muted small', text: `${s.cycle !== (c.cycle || 1) ? `цикл ${s.cycle}, ` : ''}${s.week ? `неделя ${s.week}, ` : ''}${n} ${plural(n, 'упражнение', 'упражнения', 'упражнений')}${s.items.some((l) => l.comment) ? ', есть комментарий' : ''}` })),
-        h('span', { class: 'sess__tags' },
-          pain ? chip(`Боль ${pain}`, pain >= 4 ? 'bad' : 'warn') : null,
-          chip(s.by_client ? 'Отметил клиент' : 'Записал тренер', s.by_client ? 'info' : 'muted'))),
+        h('span', { class: 'sess__main' }, h('b', { text: s.workout || 'Тренировка' }),
+          h('span', { class: 'muted small sess__meta' },
+            s.cycle !== (c.cycle || 1) ? h('span', { text: `цикл ${s.cycle}` }) : null,
+            s.week ? h('span', { text: `нед. ${s.week}` }) : null,
+            sig('dumbbell', `${n} ${plural(n, 'упражнение', 'упражнения', 'упражнений')}`, String(n)),
+            s.by_client ? sig('phone', 'Отметил клиент') : sig('pencil', 'Записал тренер'),
+            s.items.some((l) => l.comment) ? sig('comment', 'Есть комментарий') : null,
+            rec ? sig('trophy', 'Личный рекорд', null, 'is-record') : null,
+            pain ? sig('bolt', `Боль ${pain} из 10`, String(pain), pain >= 4 ? 'is-bad' : 'is-warn') : null))),
       h('ul', { class: 'sess__list' }, s.items.map((l) => h('li', {},
-        h('span', { text: shortName(l.name) }),
+        h('span', {}, shortName(l.name), best.has(l.id) ? sig('trophy', 'Личный рекорд', null, 'sess__record') : null),
         h('span', { class: 'num muted', text: [l.weight ? fmtWeight(l.weight) : null, l.reps ? `× ${l.reps}` : null].filter(Boolean).join(' ') || 'отмечено' }),
         l.comment ? h('span', { class: 'sess__note', text: `«${l.comment}»` }) : null))));
   };
-  return h('div', {},
-    record,
-    h('div', { class: 'section' }, h('h2', { class: 'h2', text: 'Последние тренировки' }), all.length ? h('span', { class: 'muted small', text: `всего ${all.length}` }) : null),
-    all.length
-      ? h('div', {}, shown.map(item),
-        all.length > shown.length ? h('button', { class: 'btn btn--ghost btn--small', text: `Показать все ${all.length}`, onclick: () => { (S.histMore ||= {})[c.id] = true; render(); } }) : null)
-      : emptyState('Тренировок пока нет', selfLogs(c)
-        ? 'Когда клиент отметит тренировку по своей ссылке, она появится здесь.'
-        : 'Запиши первую тренировку, и здесь появится история и рост силы.'),
-    logsOf(c).length ? h('div', { class: 'section' }, h('h2', { class: 'h2', text: 'Прогресс' })) : null,
-    logsOf(c).length ? tabProgress(c) : null);
+  const pains = logs.filter((l) => Number(l.pain) >= 1).slice(0, 10);
+  return h('div', { class: 'journal' },
+    h('div', { class: 'journal__col' }, journalSummary(c), painCard(c), strengthBlock(c)),
+    h('div', { class: 'journal__col' },
+      h('section', {},
+        h('div', { class: 'journal__head' }, h('h2', { class: 'h2', text: 'Последние тренировки' }), all.length ? h('span', { class: 'muted small num' }, h('span', { class: 'sr-only', text: 'всего ' }), String(all.length)) : null),
+        all.length
+          ? [shown.map(item), all.length > shown.length ? h('button', { class: 'btn btn--ghost btn--small', text: `Показать все ${all.length}`, onclick: () => { (S.histMore ||= {})[c.id] = true; render(); } }) : null]
+          : emptyState('Тренировок пока нет', selfLogs(c)
+            ? 'Когда клиент отметит тренировку по своей ссылке, она появится здесь.'
+            : 'Запиши первую тренировку, и здесь появится история и рост силы.')),
+      logs.length ? aiReviewCard(c) : null,
+      pains.length ? h('section', {},
+        h('div', { class: 'journal__head' }, h('h2', { class: 'h2', text: 'Боль на тренировках' })),
+        h('table', { class: 'table' }, h('tr', {}, h('th', { text: 'Дата' }), h('th', { text: 'Упражнение' }), h('th', { text: 'Боль' }), h('th', { text: 'Комментарий' })),
+          pains.map((l) => h('tr', {}, h('td', { class: 'num', text: fmtDay(l.date) }), h('td', { text: shortName(l.name) }), h('td', {}, chip(String(l.pain), Number(l.pain) >= 4 ? 'bad' : 'warn')), h('td', { class: 'muted', text: l.comment || '' }))))) : null,
+      logs.length ? measurementsBlock(c) : null));
 }
 
 // Ссылки клиентам всегда на основной адрес: тестовые адреса Vercel (trainee-xxxx-….vercel.app)
@@ -2371,54 +2604,8 @@ function tabChat(c) {
     h('div', { style: 'display:grid;gap:8px;margin-top:8px' }, field('Вопрос помощнику', box), h('div', { class: 'row' }, h('span', { class: 'muted small', text: /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ Enter: отправить' : 'Ctrl+Enter: отправить' }), h('span', { class: 'spacer' }), msgs.length ? h('button', { class: 'btn btn--ghost btn--small', text: 'Очистить', onclick: () => { msgs.length = 0; render(); } }) : null, send)));
 }
 
-// ---------- Прогресс: нижняя часть вкладки «Журнал» ----------
-function tabProgress(c) {
-  const scheme = schemeOf(c);
-  const logs = logsOf(c);
-  const wi = weekInfo(c.start_date, today());
-  const att = attendance(c, scheme, logs);
-  const trends = exerciseTrends(logs, (w) => isUnload(c, scheme, w));
-  const maxPlan = Math.max(1, ...att.map((a) => Math.max(a.plan, a.fact)));
-  const doneWeeks = att.filter((a) => a.week <= Math.min(wi.week, WEEKS) && a.plan);
-  const totalPlan = doneWeeks.reduce((s, a) => s + a.plan, 0);
-  const totalFact = doneWeeks.reduce((s, a) => s + Math.min(a.fact, a.plan), 0);
-
-  const bars = h('div', { class: 'card' },
-    h('div', { class: 'row', style: 'margin-bottom:8px' }, h('b', { text: 'Посещаемость' }), h('span', { class: 'spacer' }),
-      totalPlan ? chip(`${Math.round((totalFact / totalPlan) * 100)}% · ${totalFact} из ${totalPlan}`, totalFact / totalPlan >= 0.8 ? 'good' : 'warn') : chip('Нет данных', 'muted')),
-    h('div', { class: 'bars' }, att.map((a) => h('div', { class: `bar${a.week > wi.week ? ' is-future' : ''}${a.fact < a.plan && a.week < wi.week ? ' is-low' : ''}`, title: `Неделя ${a.week}: ${a.fact} из ${a.plan}` },
-      h('i', { style: `height:${(a.fact / maxPlan) * 100}%` })))),
-    h('div', { class: 'bars__lbl' }, att.map((a) => h('span', { text: a.week }))));
-
-  const exList = trends.length ? trends.map((t) => {
-    const last = t.pts[t.pts.length - 1];
-    const tone = t.regress ? 'bad' : t.trend === 'up' ? 'good' : t.trend === 'down' ? 'bad' : 'muted';
-    const label = t.regress ? `Регресс: ${t.why}` : t.trend === 'up' ? '↑ растёт' : t.trend === 'down' ? '↓ ниже прошлой рабочей недели' : t.trend === 'flat' ? '= без изменений' : t.pts.length > 1 ? 'пока не с чем сравнить' : 'одна запись';
-    return h('div', { class: 'ex' },
-      h('div', {},
-        h('div', { class: 'ex__name', text: t.name }),
-        h('div', { class: 'ex__sub num', text: `Нед. ${last.week}${last.deload ? ', разгрузка' : ''}: ${fmtWeight(last.weight)} × ${last.reps}${last.rir !== null && last.rir !== undefined ? `, запас ${last.rir}` : ''}${t.change !== null ? ` · ${t.change >= 0 ? '+' : ''}${Math.round(t.change * 100)}% с начала` : ''}` }),
-        h('div', { style: 'margin-top:8px' }, chip(label, tone))),
-      spark(t.line, t.trend === 'down' || t.regress));
-  }) : emptyState('Записей пока нет', 'После первой сохранённой тренировки здесь появится рост силы по каждому упражнению.', act('Записать тренировку', () => { S.tab[c.id] = 'log'; render(); }, true));
-
-  const pains = logs.filter((l) => Number(l.pain) >= 1).slice(0, 10);
-
-  return h('div', {},
-    bars,
-    aiReviewCard(c),
-    h('div', { class: 'section' }, h('h2', { class: 'h2', text: 'Сила по упражнениям' })),
-    h('p', { class: 'muted small', style: 'margin:-4px 0 8px', text: 'Расчётный максимум по весу, повторам и запасу. Разгрузочные недели не сравниваются. Регресс значит, что результат падает две рабочие недели подряд или запас упал при том же весе.' }),
-    exList,
-    pains.length ? h('div', {},
-      h('div', { class: 'section' }, h('h2', { class: 'h2', text: 'Боль на тренировках' })),
-      h('table', { class: 'table' }, h('tr', {}, h('th', { text: 'Дата' }), h('th', { text: 'Упражнение' }), h('th', { text: 'Боль' }), h('th', { text: 'Комментарий' })),
-        pains.map((l) => h('tr', {}, h('td', { class: 'num', text: fmtDay(l.date) }), h('td', { text: shortName(l.name) }), h('td', {}, chip(String(l.pain), Number(l.pain) >= 4 ? 'bad' : 'warn')), h('td', { class: 'muted', text: l.comment || '' }))))) : null,
-    measurementsBlock(c));
-}
-
 function spark(values, down) {
-  const W = 120, H = 36, pad = 3;
+  const W = 240, H = 48, pad = 3;
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   svg.setAttribute('class', `spark${down ? ' is-down' : ''}`);
@@ -2531,7 +2718,7 @@ function tabProfile(c) {
         field(c.format === 'outdoor' ? 'Свой инвентарь' : 'Инвентарь дома', input(c.equipment, (v) => up({ equipment: v }), { placeholder: 'Гантели 2×8 кг, резинки, турник' }))),
       h('p', { class: 'muted small', style: 'margin:0', text: selfLogs(c)
         ? `Клиент сам отмечает результаты по своей ссылке. Новые тренировки по умолчанию идут как «${formatOf(c).place}».`
-        : 'В зале результаты записываешь ты: вкладка «Журнал», кнопка «Записать тренировку».' }),
+        : 'В зале результаты записываешь ты: вкладка «Журнал», кнопка «Записать».' }),
     ),
     h('div', { class: 'section' }, h('h2', { class: 'h2', style: 'white-space:nowrap', text: 'Скрининг PAR-Q' }), chip(ps.text, ps.tone)),
     PARQ.map((q, i) => h('div', { class: 'q' }, h('span', { text: `${i + 1}. ${q}` }),

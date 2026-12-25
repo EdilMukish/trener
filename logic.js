@@ -272,6 +272,9 @@ function scores(points) {
 const delta = (a, b) => { const [x, y] = scores([a, b]); return (y - x) / x; };
 const bestFirst = (a, b) => ((b.weight > 0) - (a.weight > 0)) || delta(a, b) || (known(b.rir) - known(a.rir));
 
+// Разница меньше полутора процентов — это «без изменений».
+export const FLAT = 0.015;
+
 // По каждому упражнению: точки по неделям, тренд и регресс.
 // Разгрузку с рабочими неделями не сравниваем, подходы с весом и без веса тоже: это разные шкалы.
 export function exerciseTrends(logs, isDeload = () => false) {
@@ -297,7 +300,7 @@ export function exerciseTrends(logs, isDeload = () => false) {
     let why = '';
     if (same.length >= 2) {
       const d = delta(same[same.length - 2], same[same.length - 1]);
-      trend = d > 0.015 ? 'up' : d < -0.015 ? 'down' : 'flat';
+      trend = d > FLAT ? 'up' : d < -FLAT ? 'down' : 'flat';
     }
     if (same.length >= 3) {
       const [x, y, z] = same.slice(-3);
@@ -345,22 +348,25 @@ export function clientStatus(client, scheme, logs, today = new Date(), rows = nu
   if (!client.start_date) alerts.push({ tone: 'muted', text: 'Нет даты старта программы' });
   if (!wi.finished && parqStatus(client.parq, client.med_clearance).tone === 'bad') alerts.push({ tone: 'bad', kind: 'parq', text: 'PAR-Q: нужен допуск врача' });
   // Программа есть, но не на текущий мезоцикл: клиенту нечего выполнять, пока блока нет.
-  if (built?.size && wi.started && !wi.finished && !built.has(wi.meso)) alerts.push({ tone: 'bad', text: `Нет программы на мезоцикл ${wi.meso}` });
+  if (built?.size && wi.started && !wi.finished && !built.has(wi.meso)) alerts.push({ tone: 'bad', kind: 'meso', meso: wi.meso, text: `Нет программы на мезоцикл ${wi.meso}` });
   if (wi.started && !wi.finished && (daysSince === null ? daysBetween(client.start_date, today) >= 5 : Math.min(daysSince, daysBetween(client.start_date, today)) >= 5)) {
     const self = selfLogs(client);
-    alerts.push({ tone: 'warn', text: daysSince === null ? (self ? 'Пока нет отметок о тренировках' : 'Тренировок ещё не было') : (self ? `Нет отметок о тренировках ${daysSince} дн.` : `Нет тренировок ${daysSince} дн.`) });
+    alerts.push({ tone: 'warn', kind: 'idle', days: daysSince, self, text: daysSince === null ? (self ? 'Пока нет отметок о тренировках' : 'Тренировок ещё не было') : (self ? `Нет отметок о тренировках ${daysSince} дн.` : `Нет тренировок ${daysSince} дн.`) });
   }
-  if (recentPain.length) alerts.push({ tone: 'bad', text: `Боль 4+ (${recentPain.length}) за 2 недели` });
-  if (regress.length) alerts.push({ tone: 'bad', text: `Регресс: ${regress.map((r) => shortName(r.name)).join(', ')}` });
+  if (recentPain.length) alerts.push({ tone: 'bad', kind: 'pain', n: recentPain.length, text: `Боль 4+ (${recentPain.length}) за 2 недели` });
+  if (regress.length) {
+    const names = regress.map((r) => shortName(r.name)).join(', ');
+    alerts.push({ tone: 'bad', kind: 'regress', names, text: `Регресс: ${names}` });
+  }
   // Комментарии клиента за неделю: иначе тренер увидит их, только если сам откроет нужную тренировку.
   const notes = mine.filter((l) => l.by_client && l.comment && daysBetween(l.date, today) <= 7).sort((a, b) => String(b.date).localeCompare(String(a.date)));
   if (notes.length) {
     const said = String(notes[0].comment).replace(/\s+/g, ' ').trim();
     const short = said.length > 60 ? `${said.slice(0, 59).trimEnd()}…` : said;
-    alerts.push({ tone: 'info', kind: 'note', text: `Комментарий: «${short}»${notes.length > 1 ? `, и ещё ${notes.length - 1}` : ''}` });
+    alerts.push({ tone: 'info', kind: 'note', said: short, more: notes.length - 1, text: `Комментарий: «${short}»${notes.length > 1 ? `, и ещё ${notes.length - 1}` : ''}` });
   }
-  if (wi.started && !wi.finished && wi.wim === 4 && wi.meso < 3 && !built?.has(wi.meso + 1)) alerts.push({ tone: 'info', text: `Пора готовить мезоцикл ${wi.meso + 1}` });
-  if (wi.finished) alerts.push({ tone: 'info', text: 'Программа на 12 недель закончилась' });
+  if (wi.started && !wi.finished && wi.wim === 4 && wi.meso < 3 && !built?.has(wi.meso + 1)) alerts.push({ tone: 'info', kind: 'prep', meso: wi.meso + 1, text: `Пора готовить мезоцикл ${wi.meso + 1}` });
+  if (wi.finished) alerts.push({ tone: 'info', kind: 'finished', text: 'Программа на 12 недель закончилась' });
   return { ...wi, lastDate, daysSince, up, down, trend: up > down ? 'up' : down > up ? 'down' : (up || down ? 'flat' : null), alerts, regress, pain: recentPain };
 }
 
@@ -690,4 +696,131 @@ export function planFact(client, scheme, rows, logs, plan, today = new Date()) {
     less: past.filter((w) => w.fact.reps < w.reps * 0.8).map((w) => w.week),
     lighter: heavy.filter((w) => w.fact.pct < w.pct * 0.95).map((w) => w.week),
   };
+}
+
+// ---------- Сводки для главной и «Журнала» ----------
+
+// Сила с начала цикла: по убыванию изменения, со счётом растущих и падающих.
+export function strengthSince(trends) {
+  const rows = trends.filter((t) => t.change !== null).sort((a, b) => b.change - a.change);
+  return { rows, up: rows.filter((t) => t.change > FLAT).length, down: rows.filter((t) => t.change < -FLAT).length };
+}
+
+// Посещаемость по неделям программы: сделано из плана и сколько уже пора было сделать.
+export function planProgress(client, scheme, logs, today = new Date()) {
+  const wi = weekInfo(client.start_date, today);
+  const used = logs.some(inCycle(client));
+  let done = 0, due = 0;
+  const weeks = attendance(client, scheme, logs).map(({ week, plan, fact }) => {
+    const now = wi.started && !wi.finished && week === wi.week;
+    const past = wi.started && (wi.finished || week < wi.week);
+    const ratio = plan ? Math.min(1, fact / plan) : fact ? 1 : 0;
+    let state = now ? 'now' : 'next';
+    // Пока журнал пуст совсем, это не «пропуски», а отсутствие данных.
+    if (past) state = ratio >= 1 ? 'full' : ratio > 0 ? 'part' : plan && used ? 'miss' : 'blank';
+    if (past || now) {
+      const got = plan ? Math.min(fact, plan) : fact;
+      let should = plan;
+      // В текущей неделе пора было сделать только то, что стояло до сегодняшнего дня.
+      if (now) should = Math.max(got, Math.min(plan, trainingDays(client, scheme, week).filter((d) => daysBetween(d, today) > 0).length));
+      done += got; due += should;
+    }
+    return { week, plan, fact, ratio, state, unload: isUnload(client, scheme, week) };
+  });
+  return { ...wi, weeks, done, due };
+}
+
+// Календарная неделя по дням: кто отметился, у кого нет записи и кто впереди.
+// entries: [{ client, scheme, rows, logs }], logs — записи текущего цикла.
+export function weekBoard(entries, today = new Date()) {
+  const monday = addDays(today, 1 - weekday(today));
+  const now = isoDate(today);
+  const days = Array.from({ length: 7 }, (_, i) => ({ date: addDays(monday, i), iso: isoDate(addDays(monday, i)), items: [] }));
+  for (const { client, scheme, rows, logs } of entries) {
+    const at = (date) => weekInfo(client.start_date, date);
+    // Неделя программы начинается в день старта, поэтому календарная может задевать две.
+    const weeks = new Set(days.map((d) => at(d.date)).filter((w) => w.started && !w.finished).map((w) => w.week));
+    const open = new Set(); // плановые дни без записи
+    for (const w of weeks) {
+      const from = isoDate(weekStart(client.start_date, w)), to = isoDate(addDays(weekStart(client.start_date, w), 6));
+      const planned = trainingDays(client, scheme, w).map(isoDate);
+      const done = [...new Set(logs.filter((l) => l.date >= from && l.date <= to).map((l) => l.date))].sort();
+      const left = planned.filter((d) => !done.includes(d));
+      // Тренировка не в плановый день закрывает ближайший пустой плановый: это не пропуск.
+      for (const extra of done.filter((d) => !planned.includes(d))) {
+        if (!left.length) break;
+        const gap = (d) => Math.abs(daysBetween(d, extra));
+        left.splice(left.indexOf(left.reduce((a, b) => (gap(b) < gap(a) ? b : a))), 1);
+      }
+      left.forEach((d) => open.add(d));
+    }
+    let ahead = 0; // какая по очереди тренировка ждёт в этот день
+    for (const day of days) {
+      const mine = logs.filter((l) => l.date === day.iso);
+      if (mine.length) {
+        day.items.push({ client, status: 'done', week: mine[0].week, workout: [...new Set(mine.map((l) => l.workout).filter(Boolean))].join(', ') });
+        continue;
+      }
+      if (!open.has(day.iso)) continue;
+      const week = at(day.date).week;
+      const wos = workoutsWithRows(rows, mesoOf(week));
+      if (!wos.length) continue; // программы на этот блок нет — нечего и ждать
+      if (day.iso < now) { day.items.push({ client, status: 'missed', week, workout: null }); continue; }
+      const first = wos.indexOf(nextWorkout(rows, logs, mesoOf(week)));
+      day.items.push({ client, status: day.iso === now ? 'today' : 'planned', week, workout: wos[(first + ahead++) % wos.length] });
+    }
+  }
+  return days;
+}
+
+// Что тренеру сделать с клиентом в первую очередь. st — из clientStatus; чем меньше rank, тем срочнее.
+export function nextStep(client, st, { hasProgram, sent }) {
+  const find = (re) => st.alerts.find((a) => re.test(a.text));
+  const setup = !hasProgram ? { tone: 'info', kind: 'program', text: 'Программа не составлена' }
+    : !sent ? { tone: 'info', kind: 'send', text: 'Программа не отправлена клиенту' } : null;
+  const parq = st.alerts.find((a) => a.kind === 'parq');
+  const note = st.alerts.find((a) => a.kind === 'note');
+  const idle = st.alerts.find((a) => a.tone === 'warn');
+  const pain = find(/^Боль/), regress = find(/^Регресс/), noMeso = find(/^Нет программы на мезоцикл/), prep = find(/^Пора готовить/);
+  // covers: строка под действием повторила бы его же словами.
+  const step = (kind, text, tone, rank, from = null, covers = false) => ({ kind, text, tone, rank, from, covers });
+  const main = parq ? step('parq', 'Получить допуск врача', 'bad', 0, parq, true)
+    : pain ? step('pain', 'Разобрать боль', 'bad', 0, pain)
+      : noMeso ? step('meso', `Составить мезоцикл ${st.meso}`, 'bad', 0, noMeso, true)
+        : regress ? step('regress', 'Разобрать регресс', 'bad', 0, regress)
+          : !hasProgram ? step('program', 'Составить программу', 'info', 2, setup, true)
+            : !client.start_date ? step('date', 'Указать дату старта', 'info', 2, { text: 'Программа не начата' }, true)
+              // Кто отмечает сам и не получил ссылку, молчит именно поэтому.
+              : idle && selfLogs(client) && !sent ? step('send', 'Отправить программу', 'warn', 1, setup, true)
+                : idle ? step('write', 'Написать клиенту', 'warn', 1, idle)
+                  : note ? step('note', 'Прочитать комментарий', 'info', 1.5, note)
+                    : !sent ? step('send', 'Отправить программу', 'info', 2, setup, true)
+                      : prep ? step('prep', `Подготовить мезоцикл ${st.meso + 1}`, 'info', 2, prep, true)
+                        : st.finished ? step('restart', 'Начать новый цикл', 'info', 2, find(/закончилась/), true)
+                          : st.started ? step('ok', 'Всё по плану', 'good', 3) : step('wait', 'Ждём старта', 'good', 3);
+  const all = [...(setup ? [setup] : []), ...st.alerts.filter((a) => a.tone !== 'muted')];
+  const urgent = all.filter((a) => a.tone !== 'info' || a.kind === 'note');
+  const lines = (urgent.length ? urgent : all).filter((a) => !(main.covers && a === main.from));
+  return { ...main, lines };
+}
+
+// Рекорды: подход сильнее всех прежних по этому упражнению. С весом и без веса — разные шкалы.
+export function records(logs) {
+  const best = new Map(), out = new Set();
+  const key = (l) => `${l.name}|${Number(l.weight) > 0}`;
+  for (const day of [...new Set(logs.map((l) => l.date))].sort()) {
+    const mine = logs.filter((l) => l.date === day && setScore(l) !== null);
+    for (const l of mine) { const b = best.get(key(l)); if (b && delta(b, l) > FLAT) out.add(l.id); }
+    for (const l of mine) { const b = best.get(key(l)); if (!b || delta(b, l) > 0) best.set(key(l), l); }
+  }
+  return out;
+}
+
+const MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+const DAYS_FULL = ['понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота', 'воскресенье'];
+export const dayFull = (d) => DAYS_FULL[weekday(d) - 1];
+export function fmtLong(d) { const x = toDate(d); return `${x.getDate()} ${MONTHS[x.getMonth()]}`; }
+export function fmtRange(from, to) {
+  const a = toDate(from), b = toDate(to);
+  return a.getMonth() === b.getMonth() ? `${a.getDate()}–${fmtLong(b)}` : `${fmtLong(a)} – ${fmtLong(b)}`;
 }
