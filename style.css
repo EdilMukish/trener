@@ -108,7 +108,8 @@ input.input[type="date"]::-webkit-date-and-time-value { text-align: left; margin
 .input:focus, .select:focus, .textarea:focus { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-soft); }
 .textarea { min-height: 80px; resize: vertical; }
 .select { appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%235d636d' stroke-width='2.5' stroke-linecap='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E"); background-position: calc(100% - 12px) 50%; background-repeat: no-repeat; padding-right: 32px; }
-.field { display: grid; gap: 8px; }
+/* Подпись в 4px от своего поля, между рядами 16px: сразу видно, что к чему относится. */
+.field { display: grid; gap: 4px; }
 .field > span, .field > label { font-size: 14px; color: var(--muted); font-weight: 500; }
 /* Дата: поле и иконка календаря справа; календарь открывается у иконки. */
 .datebox { position: relative; }
@@ -142,10 +143,10 @@ input.input[type="date"]::-webkit-date-and-time-value { text-align: left; margin
 .field__err { font-size: 14px; line-height: 1.5; color: var(--bad); font-weight: 500; }
 .field > .field__err { color: var(--bad); }
 label > .field__err { display: block; margin-top: 4px; }
-.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 12px; }
 @media (max-width: 767.98px) { .grid2--stack { grid-template-columns: 1fr; } }
 .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px 12px; }
 @media (max-width: 767.98px) { .grid3 { grid-template-columns: 1fr 1fr; } .grid3 > :first-child { grid-column: 1 / -1; } .grid4 { grid-template-columns: 1fr 1fr; } }
 .error { color: var(--bad); margin: 0; }
 
@@ -308,12 +309,12 @@ label > .field__err { display: block; margin-top: 4px; }
 .load .input { padding-right: 40px; }
 @media (hover: hover) { .load .fill:hover { color: var(--blue); background: var(--blue-soft); } }
 .warn { color: var(--warn); font-size: 12px; font-weight: 600; }
-.meso-box { display: grid; gap: 8px; margin-bottom: 16px; }
+.meso-box { display: grid; gap: 16px; margin-bottom: 16px; }
 /* Программа: короткие значения в узких полях, длинное (цель) — шире */
 .prog-top { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 8px; margin-bottom: 16px; }
-.prog-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 16px; align-items: end; }
+.prog-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: end; }
 .prog-row .daypick { grid-template-columns: repeat(7, 48px); }
-.prog-params { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 2fr); gap: 8px; }
+.prog-params { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 2fr); gap: 16px 12px; }
 @media (max-width: 767.98px) {
   .prog-row { grid-template-columns: 1fr; }
   .prog-row .daypick { grid-template-columns: repeat(7, minmax(0, 1fr)); }
@@ -384,6 +385,8 @@ label > .field__err { display: block; margin-top: 4px; }
 @starting-style { .sheet::before { opacity: 0; } }
 .sheet__box { position: relative; }
 .sheet__box { width: 100%; max-width: 540px; max-height: 92dvh; overflow: auto; background: var(--ground); padding: 24px 16px calc(var(--safe-bottom) + 16px); border-radius: 22px 22px 0 0; display: grid; gap: 16px; border-top: 1px solid var(--line-strong); box-shadow: 0 -2px 16px rgba(22,24,29,.07); transition: transform var(--motion-300) var(--ease-drawer), opacity var(--motion-200) var(--ease-out); overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+/* В диалогах между полями 12px: высота прежняя, кнопки внизу не уезжают. */
+.sheet__box :is(.meso-box, .grid2) { row-gap: 12px; }
 @starting-style { .sheet__box { transform: translateY(100%); } }
 @media (min-width: 768px) { @starting-style { .sheet__box { transform: scale(0.98); opacity: 0; } } }
 @media (min-width: 768px) { .sheet { place-items: center; } .sheet__box { border-radius: 22px; } }

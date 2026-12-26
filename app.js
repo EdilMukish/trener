@@ -11,7 +11,7 @@ import { demoApi } from './demo.js';
 import { runTour } from './tour.js';
 import { nameEn, nameRu, youtubeSearch, nameHas, norm } from './names-en.js';
 
-const APP_VERSION = 'v56'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v57'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -2716,7 +2716,7 @@ function tabProfile(c) {
       h('div', { class: 'grid2' },
         field('Где тренируется', select(CLIENT_FORMATS.map((f) => [f.id, f.label]), formatOf(c).id, async (v) => { await up({ format: v }); render(); })),
         field(c.format === 'outdoor' ? 'Свой инвентарь' : 'Инвентарь дома', input(c.equipment, (v) => up({ equipment: v }), { placeholder: 'Гантели 2×8 кг, резинки, турник' }))),
-      h('p', { class: 'muted small', style: 'margin:0', text: selfLogs(c)
+      h('p', { class: 'muted small', style: 'margin:-8px 0 0', text: selfLogs(c)
         ? `Клиент сам отмечает результаты по своей ссылке. Новые тренировки по умолчанию идут как «${formatOf(c).place}».`
         : 'В зале результаты записываешь ты: вкладка «Журнал», кнопка «Записать».' }),
     ),
@@ -2727,7 +2727,7 @@ function tabProfile(c) {
         for (const b of e.currentTarget.parentElement.children) b.className = parq[i] === b.textContent ? (b.textContent === 'Да' ? 'is-yes' : 'is-no') : '';
         try { await up({ parq: [...parq] }); } finally { render(); }
       } }))))),
-    h('div', { class: 'grid2', style: 'margin-top:8px' },
+    h('div', { class: 'grid2', style: 'margin-top:16px' },
       field('Согласие клиента получено (дата)', input(c.consent_date, (v) => up({ consent_date: v || null }), { type: 'date' })),
       // Поля нет в базе, пока не выполнен schema.sql: говорим об этом, а не роняем сохранение.
       !hasYes ? null : c.med_clearance === undefined && !DEMO ? h('p', { class: 'flow-warn', style: 'margin:0', text: 'Чтобы отметить допуск врача, выполни файл schema.sql в Supabase → SQL Editor ещё раз.' })
