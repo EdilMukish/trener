@@ -210,7 +210,7 @@ function weekLane(c, scheme, wi) {
 }
 
 // Названия тренировок без кодов «T1»: клиент их не знает.
-const woName = (w) => `Тренировка ${String(w).replace(/^T/, '')}`;
+const woName = (w) => `Тренировка\u00a0${String(w).replace(/^T/, '')}`; // неразрывный: номер не остаётся один на строке
 
 // Ссылка тренеру с готовым текстом: Telegram по @имени, иначе WhatsApp.
 function trainerLink(text) {
@@ -422,10 +422,10 @@ function viewToday(c, scheme, rows, now) {
   const prep = S.data.prep?.[meso]?.[workout] || {};
 
   let head;
-  if (past) head = `${dayName(weekday(day))} ${fmtDay(day)}, ${woName(workout).toLowerCase()}`;
+  if (past) head = `${dayName(weekday(day))}\u00a0${fmtDay(day)}, ${woName(workout).toLowerCase()}`;
   else if (S.pick && S.pick !== tp.item?.workout) head = woName(workout);
   else if (tp.item && tp.isToday) head = `Сегодня, ${woName(workout).toLowerCase()}`;
-  else if (tp.item) head = `Сегодня отдых. Следующая: ${dayName(weekday(tp.item.date))} ${fmtDay(tp.item.date)}, ${woName(workout).toLowerCase()}`;
+  else if (tp.item) head = `Сегодня отдых. Следующая: ${dayName(weekday(tp.item.date))}\u00a0${fmtDay(tp.item.date)}, ${woName(workout).toLowerCase()}`;
   else head = woName(workout);
 
   return h('div', {},
@@ -466,7 +466,7 @@ function viewWeek(c, scheme, rows, now) {
   return h('div', {},
     h('div', { class: 'row', style: 'margin-bottom:8px' },
       h('button', { class: 'btn btn--small', text: 'Назад', 'aria-label': 'Прошлая неделя', disabled: week <= 1, onclick: () => { S.weekView = week - 1; render(); } }),
-      h('b', { style: 'flex:1;text-align:center', text: `Неделя ${week} · с ${fmtDay(weekStart(c.start_date, week))}` }),
+      h('b', { style: 'flex:1;text-align:center', text: `Неделя ${week}, с ${fmtDay(weekStart(c.start_date, week))}` }),
       h('button', { class: 'btn btn--small', text: 'Вперёд', 'aria-label': 'Следующая неделя', disabled: week >= WEEKS, onclick: () => { S.weekView = week + 1; render(); } })),
     h('div', { class: 'row', style: 'margin-bottom:8px' },
       info.days ? chip(info.days) : null,
@@ -481,11 +481,11 @@ function viewWeek(c, scheme, rows, now) {
       return h('details', { class: `day${isToday ? ' is-today' : ''}`, open: isToday || null },
         h('summary', { class: 'day__head' },
           h('span', { class: 'day__title', text: `${d.date ? `${dayName(weekday(d.date))} ${fmtDay(d.date)}, ${woName(d.workout).toLowerCase()}` : woName(d.workout)}` }),
-          d.done ? chip('Выполнена', 'good') : h('span', { class: 'muted small', text: `${placeOf(c, meso, d.workout)} · ${list.length} упр.` })),
+          d.done ? chip('Выполнена', 'good') : h('span', { class: 'muted small', text: `${placeOf(c, meso, d.workout)}, ${list.length} упр.` })),
         h('div', { style: 'margin-top:8px' }, list.map((r) => {
           const p = planFor(r, week, c, scheme);
           return h('div', { class: 'wu' }, h('span', {}, r.block ? h('b', { text: `${r.block} ` }) : null, r.name),
-            h('span', { class: 'num muted', text: `${p.sets ? `${p.sets}×${p.reps}` : p.reps}${p.weight !== null ? ` · ${fmtWeight(p.weight)}` : ''}` }));
+            h('span', { class: 'num muted', text: `${p.sets ? `${p.sets}×${p.reps}` : p.reps}${p.weight !== null ? `, ${fmtWeight(p.weight)}` : ''}` }));
         })),
         canOpen ? h('button', { class: 'btn btn--small', style: 'margin-top:8px', text: 'Открыть тренировку', onclick: () => { if (S.date) setDay(null); S.pick = d.workout; S.tab = 'today'; render(); window.scrollTo(0, 0); } }) : null);
     }));

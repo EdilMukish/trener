@@ -152,7 +152,7 @@ export function fmtPlan(p) {
   if (p.sets) parts.push(`${p.sets} × ${p.reps || '—'}`);
   else if (p.reps) parts.push(p.reps);
   parts.push(fmtWeight(p.weight));
-  return parts.join(' · ');
+  return parts.join(', ');
 }
 
 // Подсказка по весу — как колонка «Подсказка» в «Дневнике».
