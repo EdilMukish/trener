@@ -9,9 +9,10 @@ import {
 import { PREP_KINDS, prepFor, prepOptions, prepWarn, insertPrep } from './prep.js';
 import { demoApi } from './demo.js';
 import { runTour } from './tour.js';
+import { smooth, fadeIn } from './motion.js';
 import { nameEn, nameRu, youtubeSearch, nameHas, norm } from './names-en.js';
 
-const APP_VERSION = 'v59'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v60'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -344,7 +345,9 @@ function dateInput(value, on, props = {}) {
   let pop = null;
   const close = (focus = true) => {
     if (!pop) return;
-    pop.remove(); pop = null;
+    const old = pop; pop = null;
+    old.classList.add('is-closing'); old.inert = true;
+    setTimeout(() => old.remove(), 150);
     btn.setAttribute('aria-expanded', 'false');
     document.removeEventListener('pointerdown', outside, true);
     if (focus) btn.focus();
@@ -537,11 +540,13 @@ async function removeWithUndo(table, row, label, after = render) {
   } });
 }
 
+// Сразу после сохранения экран часто перерисовывается: новая шапка тоже должна показать «Сохранено».
+let savedUntil = 0, savedTimer = 0;
 function flashSaved() {
-  const el = document.querySelector('.saved');
-  if (!el) return;
-  el.classList.add('is-on');
-  setTimeout(() => el.classList.remove('is-on'), 900);
+  savedUntil = Date.now() + 900;
+  document.querySelector('.saved')?.classList.add('is-on');
+  clearTimeout(savedTimer);
+  savedTimer = setTimeout(() => document.querySelector('.saved')?.classList.remove('is-on'), 900);
 }
 
 // ---------- Вход ----------
@@ -555,10 +560,12 @@ function logout(msg) {
   showLock(msg);
 }
 function showLock(msg) {
-  $('#app').hidden = true;
-  $('#lock').hidden = false;
-  $('#lockError').hidden = !msg;
-  $('#lockError').textContent = msg || '';
+  smooth(() => {
+    $('#app').hidden = true;
+    $('#lock').hidden = false;
+    $('#lockError').hidden = !msg;
+    $('#lockError').textContent = msg || '';
+  });
   fetch('/api/version', { cache: 'no-store' }).then((r) => r.json()).then((v) => { $('#ver').textContent = `Версия ${v.version}`; }).catch(() => {});
 }
 
@@ -584,12 +591,15 @@ async function boot(withSkeleton = false) {
   if (withSkeleton) { $('#app').hidden = false; $('#app').replaceChildren(...skPage().flat()); }
   S.data = await api('load');
   loadedAt = Date.now();
-  $('#lock').hidden = true;
-  $('#app').hidden = false;
-  if (DEMO && !$('.demo-bar')) $('#app').before(h('div', { class: 'demo-bar' }, h('span', { text: TOUR ? 'Тренажёр: учебные данные, ничего не сохраняется.' : 'Демо: выдуманные клиенты, ничего не сохраняется.' }), h('a', { href: '/', text: TOUR ? 'Выйти' : 'Выйти из демо' })));
-  if (TOUR && location.hash.length > 2) history.replaceState(null, '', location.pathname + location.search);
-  render();
-  if (TOUR) startTour(); else offerTour();
+  // Замок или заготовка растворяются в кабинете.
+  await smooth(() => {
+    $('#lock').hidden = true;
+    $('#app').hidden = false;
+    if (DEMO && !$('.demo-bar')) $('#app').before(h('div', { class: 'demo-bar' }, h('span', { text: TOUR ? 'Тренажёр: учебные данные, ничего не сохраняется.' : 'Демо: выдуманные клиенты, ничего не сохраняется.' }), h('a', { href: '/', text: TOUR ? 'Выйти' : 'Выйти из демо' })));
+    if (TOUR && location.hash.length > 2) history.replaceState(null, '', location.pathname + location.search);
+    render(true);
+    if (TOUR) startTour(); else offerTour();
+  });
 }
 
 // Новая версия на сервере — перезагрузить, чтобы не работать со старым кодом.
@@ -659,14 +669,25 @@ const sentTo = (c) => !!c.share_token || S.data.logs.some((l) => l.client_id ===
 const today = () => new Date();
 
 // ---------- Маршруты ----------
+// Свайп «назад» браузер анимирует сам: второй переход поверх него не нужен.
+let swiped = false;
+window.addEventListener('popstate', (e) => { swiped = !!e.hasUAVisualTransition; });
 window.addEventListener('hashchange', () => {
-  render();
+  render(swiped);
+  swiped = false;
   if ((location.hash || '#/') === '#/') refresh();
 });
 function go(hash) { location.hash = hash; }
 
-let lastKey = '';
+let lastKey = '', lastDepth = 0;
+// Глубина экрана: главная, потом клиент и разделы, потом вложенные. По ней видно, идём вперёд или назад.
+const depthOf = (view, c, id) => (c ? (SUBVIEWS[S.tab[c.id]] ? 2 : 1) : view === 'ref' ? (id ? 2 : 1) : view ? 1 : 0);
+// quiet: без перехода и сразу. Так перерисовываем, пока печатают в поиске и при фоновом обновлении.
 function render(quiet = false) {
+  if (!S.data) return;
+  if (quiet || !lastKey) paint(quiet); else smooth(() => paint(quiet));
+}
+function paint(quiet) {
   if (!S.data) return;
   typed = false;
   const app = $('#app');
@@ -679,7 +700,11 @@ function render(quiet = false) {
   const fk = focusKey(app);
   // Лента фильтров не должна отматываться в начало после нажатия на чип.
   const strip = '.seg--filter, .ref-seg', sx = app.querySelector(strip)?.scrollLeft;
+  // Другой экран чуть въезжает: вглубь справа, назад слева. На том же экране только растворение.
+  const depth = depthOf(view, c, id);
+  if (!first && !keep && depth !== lastDepth) document.documentElement.dataset.nav = depth > lastDepth ? 'forward' : 'back';
   lastKey = key;
+  lastDepth = depth;
   // Графики вырастают один раз, когда экран открывают, а не после каждого нажатия.
   app.classList.toggle('is-enter', !keep);
   // Пустые части (null) пропускаем, иначе браузер печатает их словом «null».
@@ -687,8 +712,8 @@ function render(quiet = false) {
   window.scrollTo({ top: keep ? y : 0 });
   restoreFocus(app, fk);
   if (keep && sx) app.querySelector(strip)?.scrollTo({ left: sx });
-  // Проявляем только новый экран: обновление того же самого не должно мигать после каждого нажатия.
-  if (!first && !keep && quiet !== true && !reduced()) {
+  // Браузер без View Transitions: проявляем только новый экран, тот же самый не должен мигать.
+  if (!document.startViewTransition && !first && !keep && quiet !== true && !reduced()) {
     app.getAnimations().forEach((a) => a.cancel());
     app.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' });
   }
@@ -697,7 +722,7 @@ function render(quiet = false) {
 function topBar(...right) {
   return h('header', { class: 'top' },
     h('button', { class: 'mark', onclick: () => go('#/'), 'aria-label': 'Клиенты' }, markLanes(), 'trainee'),
-    h('div', { class: 'top__right' }, right, h('span', { class: 'saved', text: 'Сохранено' })));
+    h('div', { class: 'top__right' }, right, h('span', { class: `saved${Date.now() < savedUntil ? ' is-on' : ''}`, text: 'Сохранено' })));
 }
 
 // Пустое состояние: что здесь будет, зачем, и что сделать прямо сейчас.
@@ -1049,7 +1074,7 @@ function contactBox() {
 
 function rerenderList() {
   const pos = $('#search')?.selectionStart;
-  render();
+  render(true);
   const s = $('#search');
   if (s) { s.focus(); s.setSelectionRange(pos, pos); }
 }
@@ -1558,11 +1583,11 @@ function strengthBlock(c) {
   };
   // Как считается — по значку «i», чтобы абзац не висел под диаграммой.
   const how = s.rows.length ? h('p', { class: 'muted small strength__note', hidden: !S.how, text: 'Расчётный максимум по весу, повторам и запасу. Разгрузочные недели не сравниваются. Регресс значит, что результат падает две рабочие недели подряд или запас упал при том же весе.' }) : null;
-  const howBtn = how ? iconBtn('Как считается', 'info', () => {
+  const howBtn = how ? iconBtn('Как считается', 'info', () => smooth(() => {
     S.how = how.hidden;
     how.hidden = !S.how;
     howBtn.setAttribute('aria-expanded', String(S.how));
-  }, { 'aria-expanded': String(!!S.how) }) : null;
+  }), { 'aria-expanded': String(!!S.how) }) : null;
   return h('section', { class: 'card strength' },
     h('div', { class: 'strength__top' }, h('h2', { class: 'strength__h', text: 'Сила с начала цикла' }), howBtn),
     how,
@@ -2480,6 +2505,7 @@ function aiProgramSheet(c, m) {
     go.onclick = async () => {
       if (result) return apply(wrap);
       body.replaceChildren(h('p', { class: 'muted', role: 'status', text: 'Составляю программу, это может занять до минуты…' }), skProgram(2, 3));
+      fadeIn(body);
       try {
         const perWeek = Math.min(4, Math.max(1, Number(info.per_week) || 3));
         const places = {};
@@ -2496,6 +2522,7 @@ function aiProgramSheet(c, m) {
       } catch (e) {
         showError(e);
         body.replaceChildren(form);
+        fadeIn(body);
         return;
       }
       showPreview();
@@ -2514,6 +2541,7 @@ function aiProgramSheet(c, m) {
         byW[w].map((r) => h('div', { class: 'ai-row' }, h('span', { class: 'ai-row__b', text: r.block }), h('span', { text: r.name }), h('span', { class: 'muted num', text: `${r.sets}×${r.reps}` }))))),
       result.dropped.length ? h('p', { class: 'muted small', style: 'margin:0', text: `Отброшено ${result.dropped.length}: ${result.dropped.slice(0, 3).join('; ')}${result.dropped.length > 3 ? '…' : ''}` }) : null,
       !result.rows.length ? h('p', { class: 'warn', text: 'Подходящих упражнений не получилось. Попробуй ещё раз или измени пожелания.' }) : null].flat(Infinity).filter(Boolean));
+    fadeIn(body);
     go.textContent = result.rows.length ? `Добавить в программу (${result.rows.length})` : 'Закрыть';
     if (!result.rows.length) { result = null; go.onclick = () => document.querySelector('.sheet')?.remove(); }
   }
@@ -2777,7 +2805,7 @@ function tabProfile(c) {
     h('textarea', { class: 'textarea', 'aria-label': 'Заметки тренера', 'aria-describedby': 'notes-hint', placeholder: 'Например: травмы, предпочтения, договорённости', onchange: (e) => up({ notes: e.target.value }) }, c.notes || '')),
     h('div', { class: 'next-step' },
       h('p', { class: 'muted', text: rowsOf(c).length ? 'Анкета готова? Проверь, учитывает ли программа ограничения.' : 'Следующий шаг: программа. ИИ учтёт анкету, FMS и ограничения.' }),
-      h('button', { class: 'btn btn--primary', text: rowsOf(c).length ? 'Открыть программу' : 'Составить программу', onclick: () => { S.tab[c.id] = 'program'; render(); scrollTo(0, 0); } })));
+      h('button', { class: 'btn btn--primary', text: rowsOf(c).length ? 'Открыть программу' : 'Составить программу', onclick: () => { S.tab[c.id] = 'program'; render(); } })));
 }
 
 // Удаление клиента навсегда: в базе вместе с ним каскадом удаляются программа, тренировки и замеры.
@@ -2814,7 +2842,7 @@ function viewLibrary() {
     h('div', { class: 'section' }, h('h1', { class: 'h1', text: 'Упражнения' }), h('button', { class: 'btn btn--primary btn--small', text: 'Добавить упражнение', onclick: () => exerciseSheet({ gym: true }) })),
     levels ? null : h('p', { class: 'flow-warn', style: 'margin-bottom:12px', text: 'Чтобы появились уровни и новые упражнения, выполни файл schema.sql в Supabase → SQL Editor ещё раз и обнови страницу.' }),
     h('div', { class: 'grid2', style: 'margin-bottom:16px' },
-      field(`Найти среди ${S.data.exercises.length}`, h('input', { class: 'input', id: 'libq', type: 'search', placeholder: 'тяга или row', value: S.libQ, oninput: (e) => { S.libQ = e.target.value; S.libPage = 1; const pos = e.target.selectionStart; render(); const el = $('#libq'); el.focus(); el.setSelectionRange(pos, pos); } })),
+      field(`Найти среди ${S.data.exercises.length}`, h('input', { class: 'input', id: 'libq', type: 'search', placeholder: 'тяга или row', value: S.libQ, oninput: (e) => { S.libQ = e.target.value; S.libPage = 1; const pos = e.target.selectionStart; render(true); const el = $('#libq'); el.focus(); el.setSelectionRange(pos, pos); } })),
       field('Паттерн движения', select([['', 'Все паттерны'], ...patterns], S.libPattern, (v) => { S.libPattern = v; S.libPage = 1; render(); }))),
     h('div', { class: levels ? 'grid4' : 'grid3', style: 'margin-bottom:16px' },
       field('Где', select([['', 'Любое место'], ...PLACES], S.libPlace, (v) => { S.libPlace = v; S.libPage = 1; render(); })),
@@ -2830,7 +2858,7 @@ function viewLibrary() {
       iconBtn('Скопировать название', 'copy', () => copyText(e.name, 'Название скопировано'), { 'aria-label': `Скопировать название: ${e.name}` })])),
     emptyState('Упражнений не нашлось', `Нет упражнений${q ? ` по запросу «${S.libQ.trim()}»` : ' под эти фильтры'}. Сбрось фильтры или добавь своё.`,
       act('Сбросить фильтры', () => { Object.assign(S, { libQ: '', libPattern: '', libPlace: '', libLevel: '', libEquip: '', libMuscle: '', libPage: 1 }); render(); }, true), act('Добавить упражнение', () => exerciseSheet({ gym: true, name: S.libQ.trim() })))),
-    pager(list.length, libPage, LIB_PER, (p) => { S.libPage = p; render(); scrollTo(0, 0); }),
+    pager(list.length, libPage, LIB_PER, (p) => smooth(() => { S.libPage = p; render(true); scrollTo(0, 0); })),
   ];
 }
 

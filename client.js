@@ -5,6 +5,7 @@ import {
 } from './logic.js';
 import { demoShare } from './demo.js';
 import { runTour } from './tour.js';
+import { smooth } from './motion.js';
 import { nameEn, nameRu, youtubeSearch } from './names-en.js';
 // iOS Safari включает :active только если на странице есть touchstart
 document.addEventListener('touchstart', () => {}, { passive: true });
@@ -157,7 +158,7 @@ let touring = false;
 function startIntro() {
   if (touring) return;
   touring = true;
-  if (S.tab !== 'today') { S.tab = 'today'; render(); }
+  if (S.tab !== 'today') { S.tab = 'today'; render(true); }
   const end = () => { touring = false; try { localStorage.setItem(INTRO_KEY, '1'); } catch {} window.scrollTo(0, 0); };
   const q = (s) => () => root.querySelector(s);
   runTour([
@@ -171,7 +172,11 @@ function startIntro() {
   ], { onDone: end, onExit: end, exitText: 'Пропустить' });
 }
 
-function render() {
+// now: без перехода и сразу, когда следом нужен новый экран.
+function render(now = false) {
+  if (now) paint(); else smooth(paint);
+}
+function paint() {
   const { client: c, scheme } = S.data;
   const rows = S.data.rows.filter((r) => !isPlaceholder(r)); // пустые строки шаблона клиенту не программа
   const now = new Date();
@@ -289,12 +294,14 @@ const filled = (d) => [d.reps, d.weight, d.pain, d.comment].some((v) => v !== un
 
 // Форму строим заново из сохранённого: поля показывают то, что записано, повторное нажатие это не меняет.
 function redraw(message) {
-  render();
-  const btn = root.querySelector('.sticky-save .btn');
-  if (!btn) return;
-  flash(btn, message, true);
-  if (S.missing) btn.parentElement.querySelector('.flash').className = 'flash hint hint--warn';
-  btn.focus({ preventScroll: true });
+  smooth(() => {
+    render(true);
+    const btn = root.querySelector('.sticky-save .btn');
+    if (!btn) return;
+    flash(btn, message, true);
+    if (S.missing) btn.parentElement.querySelector('.flash').className = 'flash hint hint--warn';
+    btn.focus({ preventScroll: true });
+  });
 }
 
 async function saveLogs(list, logWeek, btn) {
@@ -487,7 +494,7 @@ function viewWeek(c, scheme, rows, now) {
           return h('div', { class: 'wu' }, h('span', {}, r.block ? h('b', { text: `${r.block} ` }) : null, r.name),
             h('span', { class: 'num muted', text: `${p.sets ? `${p.sets}×${p.reps}` : p.reps}${p.weight !== null ? `, ${fmtWeight(p.weight)}` : ''}` }));
         })),
-        canOpen ? h('button', { class: 'btn btn--small', style: 'margin-top:8px', text: 'Открыть тренировку', onclick: () => { if (S.date) setDay(null); S.pick = d.workout; S.tab = 'today'; render(); window.scrollTo(0, 0); } }) : null);
+        canOpen ? h('button', { class: 'btn btn--small', style: 'margin-top:8px', text: 'Открыть тренировку', onclick: () => smooth(() => { if (S.date) setDay(null); S.pick = d.workout; S.tab = 'today'; render(true); window.scrollTo(0, 0); }) }) : null);
     }));
 }
 

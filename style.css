@@ -1106,3 +1106,64 @@ a.back { text-decoration: none; }
   .btn.btn--danger-solid:hover { background: #a11926; border-color: #a11926; }
   .btn.sum__btn:hover { background: var(--surface-2); }
 }
+
+/* =====================================================================
+   Переходы после нажатий (motion.js): прежний вид растворяется в новом, неизменное стоит на месте.
+   Нажатия во время перехода ловит motion.js: прерывает его и отдаёт нажатие кнопке. */
+::view-transition { pointer-events: none; }
+/* Одна кривая на обе половины растворения; у ease-in-out они накладываются короче. */
+::view-transition-old(*), ::view-transition-new(*) { animation-duration: var(--motion-200); animation-timing-function: ease-in-out; }
+::view-transition-group(*) { animation-duration: var(--motion-200); animation-timing-function: var(--ease-out); }
+/* Шапка стоит на месте, когда под ней меняется экран. */
+.top { view-transition-name: top-bar; }
+.demo-bar { view-transition-name: demo-bar; }
+::view-transition-group(top-bar), ::view-transition-group(demo-bar) { animation: none; }
+/* Окна и сообщения двигаются сами: общий переход их не трогает. */
+.sheet { view-transition-name: sheet; }
+.sheet.is-closing { view-transition-name: sheet-out; }
+.toast { view-transition-name: toast; }
+::view-transition-old(sheet-out), ::view-transition-old(toast) { display: none; }
+::view-transition-new(sheet-out), ::view-transition-new(toast), ::view-transition-new(sheet):only-child { animation: none; }
+@media (prefers-reduced-motion: no-preference) {
+  /* Другой экран: прежний быстро гаснет, новый проявляется следом и чуть въезжает (вглубь справа,
+     назад слева). Два экрана не видны разом, поэтому текст не накладывается на текст. */
+  html[data-nav]::view-transition-old(root), html[data-nav]::view-transition-old(tab-on), html[data-nav]::view-transition-old(day-on),
+  html[data-nav]::view-transition-old(seg-meso), html[data-nav]::view-transition-old(seg-filter), html[data-nav]::view-transition-old(seg-ref),
+  html[data-nav]::view-transition-old(home-tools), html[data-nav]::view-transition-old(home-list) { animation: vt-out var(--motion-100) var(--ease-in) both; }
+  html[data-nav="forward"]::view-transition-new(root) { animation: vt-in var(--motion-200) ease-out var(--motion-100) both, vt-from-right var(--motion-200) var(--ease-out) var(--motion-100) both; }
+  html[data-nav="back"]::view-transition-new(root) { animation: vt-in var(--motion-200) ease-out var(--motion-100) both, vt-from-left var(--motion-200) var(--ease-out) var(--motion-100) both; }
+  /* Подсветка выбранного переезжает на новое место. */
+  .tabs .tab.is-active { view-transition-name: tab-on; }
+  .seg--meso button.is-active { view-transition-name: seg-meso; }
+  .seg--filter button.is-active { view-transition-name: seg-filter; }
+  .ref-seg button.is-active { view-transition-name: seg-ref; }
+  .cl .seg button.is-active { view-transition-name: seg-workout; }
+  .wday.is-on { view-transition-name: day-on; }
+  /* Список под неделей съезжает на новое место, а не виден в двух местах сразу. */
+  .tools { view-transition-name: home-tools; }
+  #list { view-transition-name: home-list; }
+  /* При смене экрана и под учебной подсветкой ничего не переезжает. */
+  html[data-nav] :is(.tab, .seg button, .wday, .tools, #list), body:has(> .tour) :is(.tab, .seg button, .wday, .tools, #list) { view-transition-name: none !important; }
+}
+/* Учебная подсветка лежит поверх страницы: ничего не должно всплывать над ней. */
+body:has(> .tour) :is(.top, .demo-bar, .sheet) { view-transition-name: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(*), ::view-transition-new(*) { animation-duration: var(--motion-150); }
+  ::view-transition-group(*) { animation: none; }
+}
+@keyframes vt-in { from { opacity: 0; } }
+@keyframes vt-out { to { opacity: 0; } }
+@keyframes vt-from-right { from { translate: 8px 0; } }
+@keyframes vt-from-left { from { translate: -8px 0; } }
+
+/* То, что появляется без перерисовки: календарь, подтверждение в окне, ответы помощника. */
+.cal { animation: cal-in var(--motion-150) var(--ease-out); }
+.cal.is-up { animation-name: cal-in-up; }
+.cal.is-closing { opacity: 0; transition: opacity var(--motion-150) var(--ease-in); pointer-events: none; }
+.confirm-row__text, .confirm-row__text ~ .btn, .ai-msg:last-child, .ai-opt { animation: vt-in var(--motion-200) var(--ease-out); }
+@keyframes cal-in { from { opacity: 0; translate: 0 -4px; } }
+@keyframes cal-in-up { from { opacity: 0; translate: 0 4px; } }
+@media (prefers-reduced-motion: reduce) {
+  .cal, .cal.is-up { animation-name: vt-in; }
+  .cal, .confirm-row__text, .confirm-row__text ~ .btn, .ai-msg:last-child, .ai-opt { animation-duration: var(--motion-100); }
+}
