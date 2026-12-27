@@ -92,8 +92,11 @@ main:focus, .sheet__box:focus { outline: none; } /* контейнеры пол�
 /* Отклик на нажатие: всё, что нажимается, чуть сжимается */
 :where(button:not([disabled]), .select, label.check) { transition: transform var(--motion-150) var(--ease-out), background-color var(--motion-150), border-color var(--motion-150), color var(--motion-150), box-shadow var(--motion-150), opacity var(--motion-150); }
 :where(button:not([disabled])):active { transform: scale(0.97); }
-.btn:active, .card--link:active, .tab:active, .seg button:active, .icon:active, .load .fill:active, .yn button:active, .check:active, .back:active { transform: scale(0.97); }
-.card--link, .tab, .seg button, .icon, .load .fill, .yn button, .check, .back { transition-property: background, border-color, color, box-shadow, transform; transition-duration: var(--motion-150); transition-timing-function: ease, ease, ease, ease, var(--ease-out); }
+.btn:active, .card--link:active, .icon:active, .load .fill:active, .yn button:active, .check:active, .back:active { transform: scale(0.97); }
+.card--link, .icon, .load .fill, .yn button, .check, .back { transition-property: background, border-color, color, box-shadow, transform; transition-duration: var(--motion-150); transition-timing-function: ease, ease, ease, ease, var(--ease-out); }
+/* Вкладки и переключатели меняются сразу: без сжатия и плавной смены цвета. */
+.tab, .seg button, .wday, .attention { transition: none; }
+.tab:active, .seg button:active, .wday:active, .attention:active { transform: none; }
 .btn--ghost { border-color: transparent; color: var(--muted); padding: 0 12px; }
 .btn--small { min-height: 44px; padding: 0 16px; font-size: 14px; }
 .btn--danger { color: var(--bad); }
@@ -1146,23 +1149,15 @@ a.back { text-decoration: none; }
 @media (prefers-reduced-motion: no-preference) {
   /* Другой экран: прежний быстро гаснет, новый проявляется следом и чуть въезжает (вглубь справа,
      назад слева). Два экрана не видны разом, поэтому текст не накладывается на текст. */
-  html[data-nav]::view-transition-old(root), html[data-nav]::view-transition-old(tab-on), html[data-nav]::view-transition-old(day-on),
-  html[data-nav]::view-transition-old(seg-meso), html[data-nav]::view-transition-old(seg-filter), html[data-nav]::view-transition-old(seg-ref),
-  html[data-nav]::view-transition-old(home-tools), html[data-nav]::view-transition-old(home-list) { animation: vt-out var(--motion-100) var(--ease-in) both; }
+  html[data-nav]::view-transition-old(root), html[data-nav]::view-transition-old(home-tools),
+  html[data-nav]::view-transition-old(home-list) { animation: vt-out var(--motion-100) var(--ease-in) both; }
   html[data-nav="forward"]::view-transition-new(root) { animation: vt-in var(--motion-200) ease-out var(--motion-100) both, vt-from-right var(--motion-200) var(--ease-out) var(--motion-100) both; }
   html[data-nav="back"]::view-transition-new(root) { animation: vt-in var(--motion-200) ease-out var(--motion-100) both, vt-from-left var(--motion-200) var(--ease-out) var(--motion-100) both; }
-  /* Подсветка выбранного переезжает на новое место. */
-  .tabs .tab.is-active { view-transition-name: tab-on; }
-  .seg--meso button.is-active { view-transition-name: seg-meso; }
-  .seg--filter button.is-active { view-transition-name: seg-filter; }
-  .ref-seg button.is-active { view-transition-name: seg-ref; }
-  .cl .seg button.is-active { view-transition-name: seg-workout; }
-  .wday.is-on { view-transition-name: day-on; }
   /* Список под неделей съезжает на новое место, а не виден в двух местах сразу. */
   .tools { view-transition-name: home-tools; }
   #list { view-transition-name: home-list; }
   /* При смене экрана и под учебной подсветкой ничего не переезжает. */
-  html[data-nav] :is(.tab, .seg button, .wday, .tools, #list), body:has(> .tour) :is(.tab, .seg button, .wday, .tools, #list) { view-transition-name: none !important; }
+  html[data-nav] :is(.tools, #list), body:has(> .tour) :is(.tools, #list) { view-transition-name: none !important; }
 }
 /* Учебная подсветка лежит поверх страницы: ничего не должно всплывать над ней. */
 body:has(> .tour) :is(.top, .demo-bar, .sheet) { view-transition-name: none !important; }

@@ -172,7 +172,7 @@ function startIntro() {
   ], { onDone: end, onExit: end, exitText: 'Пропустить' });
 }
 
-// now: без перехода и сразу, когда следом нужен новый экран.
+// now: без перехода и сразу: по нажатию на вкладку или когда следом нужен новый экран.
 function render(now = false) {
   if (now) paint(); else smooth(paint);
 }
@@ -182,7 +182,7 @@ function paint() {
   const now = new Date();
   const wi = weekInfo(c.start_date, now);
   const tabs = tabKeys(h('nav', { class: 'tabs', role: 'tablist', 'aria-label': 'Программа' },
-    [['today', 'Сегодня'], ['week', 'Неделя']].map(([id, t]) => h('button', { class: `tab${S.tab === id ? ' is-active' : ''}`, role: 'tab', text: t, onclick: () => { S.tab = id; render(); } }))));
+    [['today', 'Сегодня'], ['week', 'Неделя']].map(([id, t]) => h('button', { class: `tab${S.tab === id ? ' is-active' : ''}`, role: 'tab', text: t, onclick: () => { S.tab = id; render(true); } }))));
   const fk = focusKey(root);
 
   let body;
@@ -438,7 +438,7 @@ function viewToday(c, scheme, rows, now) {
   return h('div', {},
     h('div', { class: 'row', style: 'margin-bottom:8px' },
       h('span', { class: 'muted small', text: 'Тренировка' }),
-      h('div', { class: 'seg' }, wos.map((w) => h('button', { class: w === workout ? 'is-active' : '', text: w.replace(/^T/, ''), 'aria-label': woName(w), 'aria-pressed': String(w === workout), onclick: () => { S.pick = w; render(); } })))),
+      h('div', { class: 'seg' }, wos.map((w) => h('button', { class: w === workout ? 'is-active' : '', text: w.replace(/^T/, ''), 'aria-label': woName(w), 'aria-pressed': String(w === workout), onclick: () => { S.pick = w; render(true); } })))),
     h('h2', { class: 'h2', style: 'margin:8px 0 8px;text-transform:none', text: head }),
     h('div', { class: 'row', style: 'margin-bottom:8px' },
       chip(placeOf(c, meso, workout)),

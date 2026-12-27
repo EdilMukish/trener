@@ -12,7 +12,7 @@ import { runTour } from './tour.js';
 import { smooth, fadeIn } from './motion.js';
 import { nameEn, nameRu, youtubeSearch, nameHas, norm } from './names-en.js';
 
-const APP_VERSION = 'v64'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v65'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -681,10 +681,11 @@ window.addEventListener('hashchange', () => {
 });
 function go(hash) { location.hash = hash; }
 
-let lastKey = '', lastDepth = 0;
+let lastKey = '', lastDepth = 0, lastScreen = '';
 // Глубина экрана: главная, потом клиент и разделы, потом вложенные. По ней видно, идём вперёд или назад.
 const depthOf = (view, c, id) => (c ? (SUBVIEWS[S.tab[c.id]] ? 2 : 1) : view === 'ref' ? (id ? 2 : 1) : view ? 1 : 0);
-// quiet: без перехода и сразу. Так перерисовываем, пока печатают в поиске и при фоновом обновлении.
+// quiet: без перехода и сразу. Так перерисовываем по нажатию на вкладку или переключатель,
+// пока печатают в поиске и при фоновом обновлении.
 function render(quiet = false) {
   if (!S.data) return;
   if (quiet || !lastKey) paint(quiet); else smooth(() => paint(quiet));
@@ -707,8 +708,10 @@ function paint(quiet) {
   if (!first && !keep && depth !== lastDepth) document.documentElement.dataset.nav = depth > lastDepth ? 'forward' : 'back';
   lastKey = key;
   lastDepth = depth;
-  // Графики вырастают один раз, когда экран открывают, а не после каждого нажатия.
-  app.classList.toggle('is-enter', !keep);
+  // Графики вырастают один раз, когда экран открывают: не после нажатий и не при смене вкладки.
+  const screen = `${view || ''}/${id || ''}`;
+  app.classList.toggle('is-enter', screen !== lastScreen);
+  lastScreen = screen;
   // Пустые части (null) пропускаем, иначе браузер печатает их словом «null».
   app.replaceChildren(...parts.flat(Infinity).filter((x) => x !== null && x !== undefined && x !== false));
   window.scrollTo({ top: keep ? y : 0 });
@@ -895,7 +898,7 @@ function weekCard(clients, t) {
       'aria-pressed': String(d.iso === sel.iso),
       'aria-label': `${upperFirst(dayFull(d.date))}, ${fmtLong(d.date)}: ${summary}`,
       'data-tip': d.items.length ? upperFirst(summary) : null,
-      onclick: () => { S.day = d.iso; render(); },
+      onclick: () => { S.day = d.iso; render(true); },
     },
     h('span', { class: `stack${busy ? '' : ' stack--names'}`, 'aria-hidden': 'true' },
       busy && d.items.length ? h('span', { class: 'stack__n' }, h('b', { text: d.iso > now ? d.items.length : n('done') }), d.iso <= now && n('done') < d.items.length ? `/${d.items.length}` : null) : null,
@@ -1037,7 +1040,7 @@ function viewHome() {
       h('div', { class: 'section__title' },
         S.showArchived ? iconBtn('Вернуться к активным клиентам', 'back', () => { S.showArchived = false; render(); }, { class: 'icon section__back' }) : null,
         h('h2', { class: 'h2', text: S.showArchived ? 'Архив' : 'Клиенты' }),
-        waiting ? h('button', { type: 'button', class: 'attention', 'aria-pressed': String(S.attn), 'aria-label': `Только требующие внимания: ${waiting}`, 'data-tip': `Только требующие внимания: ${waiting}`, onclick: () => { S.attn = !S.attn; S.page = 1; render(); } },
+        waiting ? h('button', { type: 'button', class: 'attention', 'aria-pressed': String(S.attn), 'aria-label': `Только требующие внимания: ${waiting}`, 'data-tip': `Только требующие внимания: ${waiting}`, onclick: () => { S.attn = !S.attn; S.page = 1; render(true); } },
           icon('alertCircle'), h('span', { text: waiting })) : null),
     h('div', { class: 'search' }, icon('search'),
       h('input', { class: 'input', type: 'search', 'aria-label': 'Найти клиента', placeholder: 'Имя или цель', value: S.q, oninput: (e) => { S.q = e.target.value; S.page = 1; rerenderList(); }, id: 'search' })),
@@ -1045,7 +1048,7 @@ function viewHome() {
       const n = id ? clients.filter((c) => formatOf(c).id === id).length : 0;
       const on = id ? S.fmt === id : !S.fmt && !S.attn; // «Все» горит, только когда показаны все
       // Формат показан значком; у выбранного фильтра рядом появляется название.
-      return h('button', { type: 'button', class: on ? 'is-active' : '', 'aria-pressed': String(on), 'data-tip': id && !on ? label : null, onclick: () => { S.fmt = id; if (!id) S.attn = false; S.page = 1; render(); } },
+      return h('button', { type: 'button', class: on ? 'is-active' : '', 'aria-pressed': String(on), 'data-tip': id && !on ? label : null, onclick: () => { S.fmt = id; if (!id) S.attn = false; S.page = 1; render(true); } },
         id ? icon(FMT_ICON[id]) : null,
         h('span', { class: id ? 'seg__l' : null, text: label }),
         n ? h('span', { class: 'seg__n', text: n }) : null);
@@ -1496,7 +1499,7 @@ function viewClient(c) {
       h('button', { class: 'btn btn--primary', text: 'Начать новый цикл', onclick: () => cycleSheet(c) })) : null);
   const active = sub ? sub.parent : tab;
   const tabs = tabKeys(h('nav', { class: 'tabs', role: 'tablist', 'aria-label': 'Разделы клиента' }, TABS.map(([id, name]) =>
-    h('button', { class: `tab${active === id ? ' is-active' : ''}`, role: 'tab', 'aria-selected': String(active === id), text: name, onclick: () => open(id) }))));
+    h('button', { class: `tab${active === id ? ' is-active' : ''}`, role: 'tab', 'aria-selected': String(active === id), text: name, onclick: () => { S.tab[c.id] = id; render(true); } }))));
   // Подэкран: кнопка назад ведёт к вкладке-родителю (анкета — к программе или тренировкам).
   const back = sub && (sub.parent || (flow.rows ? 'history' : 'program'));
   const subHead = sub ? h('div', { class: 'subhead' },
@@ -1971,11 +1974,11 @@ function tabProgram(c) {
     h('button', { class: 'btn btn--small', text: 'Вернуть прошлый цикл', onclick: () => undoCycle(c) })) : null;
 
   const mesoTabs = h('div', { class: 'row', style: 'margin-bottom:12px' },
-    h('div', { class: 'seg seg--meso' }, [1, 2, 3].map((i) => h('button', { class: [i === m ? 'is-active' : '', i === nowMeso ? 'is-now' : ''].filter(Boolean).join(' ') || null, 'data-tip': i === nowMeso ? 'Клиент сейчас в этом мезоцикле' : null, onclick: () => { S.meso[c.id] = i; render(); } },
+    h('div', { class: 'seg seg--meso' }, [1, 2, 3].map((i) => h('button', { class: [i === m ? 'is-active' : '', i === nowMeso ? 'is-now' : ''].filter(Boolean).join(' ') || null, 'data-tip': i === nowMeso ? 'Клиент сейчас в этом мезоцикле' : null, onclick: () => { S.meso[c.id] = i; render(true); } },
       i === nowMeso ? h('span', { class: 'seg__now', 'aria-hidden': 'true' }) : null, h('span', { class: 'seg__main', text: `МЦ${i}` }), h('span', { class: 'seg__sub', text: `нед. ${i * 4 - 3}–${i * 4}` }), i === nowMeso ? h('span', { class: 'sr-only', text: ' (сейчас)' }) : null))),
     h('span', { class: 'spacer' }),
     h('button', { class: 'btn btn--small', text: 'Составить с ИИ', onclick: () => aiProgramSheet(c, m) }),
-    m > 1 ? h('button', { class: 'btn btn--small', text: `Скопировать из МЦ${m - 1}`, onclick: () => copyMeso(c, m - 1, m) }) : null);
+    m > 1 ? h('button', { class: 'btn btn--small', text: `Скопировать из МЦ${m - 1}`, onclick: (e) => copyMeso(c, m - 1, m, e.currentTarget) }) : null);
 
   const ph = (k) => (scheme?.meso?.[m - 1]?.[k] ?? '');
   const bySchema = (k) => (ph(k) !== '' ? `${k === 'reps_rest' ? repsRest(ph(k)) : ph(k)} (по схеме)` : '—');
@@ -2432,7 +2435,11 @@ function programRow(c, r, flags, place, siblings = []) {
     small('Заметка по технике, видит клиент', h('input', { class: 'input prow__note', value: r.note ?? '', placeholder: 'Например: колени по линии носков', onchange: (e) => upd({ note: e.target.value }) })));
 }
 
-async function copyMeso(c, from, to) {
+// Куда сейчас копируем (клиент и мезоцикл). Пометки на кнопке мало: пока идёт запрос, экран могли перерисовать.
+const copying = new Set();
+async function copyMeso(c, from, to, btn) {
+  const key = `${c.id}:${to}`;
+  if (copying.has(key)) return;
   const src = rowsOf(c).filter((r) => r.meso === from);
   if (!src.length) return toast(`В МЦ${from} нет упражнений`, true);
   const has = rowsOf(c).some((r) => r.meso === to);
@@ -2443,19 +2450,34 @@ async function copyMeso(c, from, to) {
     const { id, ...rest } = r;
     return { ...rest, meso: to, loads: [last ?? null, last ?? null, last ?? null, last ?? null] };
   });
-  const { rows: out } = await api('saveMany', { table: 'plan_rows', rows });
-  S.data.plan_rows.push(...out);
-  const cm = fresh(c).meso || [];
-  const srcRp = cm[from - 1]?.row_patterns || {};
-  const rp = { ...(cm[to - 1]?.row_patterns || {}) };
-  out.forEach((r, i) => { if (srcRp[src[i].id]) rp[r.id] = srcRp[src[i].id]; });
-  if (Object.keys(srcRp).length) await saveMesoPatch(c, to, { row_patterns: rp, ...(cm[from - 1]?.split ? { split: cm[from - 1].split } : {}) });
-  // Свою разминку и заминку переносим только туда, где в новом мезоцикле их ещё не правили.
-  const srcPrep = cm[from - 1]?.prep;
-  if (srcPrep) await saveMesoPatch(c, to, { prep: { ...srcPrep, ...(cm[to - 1]?.prep || {}) } });
-  const places = JSON.parse(JSON.stringify(c.places || {}));
-  if (places[from]) { places[to] = { ...places[from] }; await save('clients', { id: c.id, places }, true); }
-  toast(`Скопировано: ${out.length}`);
+  // Замок ставим после окна подтверждения: смахнутое вниз окно не отвечает, и замок остался бы навсегда.
+  copying.add(key);
+  btn.style.minWidth = `${btn.offsetWidth}px`; // короткая подпись не должна сдвигать соседнюю кнопку
+  let added = 0;
+  try {
+    await busy(btn, 'Копирую…', async () => {
+      const { rows: out } = await api('saveMany', { table: 'plan_rows', rows });
+      S.data.plan_rows.push(...out);
+      added = out.length;
+      const cm = fresh(c).meso || [];
+      const srcRp = cm[from - 1]?.row_patterns || {};
+      const rp = { ...(cm[to - 1]?.row_patterns || {}) };
+      out.forEach((r, i) => { if (srcRp[src[i].id]) rp[r.id] = srcRp[src[i].id]; });
+      if (Object.keys(srcRp).length) await saveMesoPatch(c, to, { row_patterns: rp, ...(cm[from - 1]?.split ? { split: cm[from - 1].split } : {}) });
+      // Свою разминку и заминку переносим только туда, где в новом мезоцикле их ещё не правили.
+      const srcPrep = cm[from - 1]?.prep;
+      if (srcPrep) await saveMesoPatch(c, to, { prep: { ...srcPrep, ...(cm[to - 1]?.prep || {}) } });
+      const places = JSON.parse(JSON.stringify(c.places || {}));
+      if (places[from]) { places[to] = { ...places[from] }; await save('clients', { id: c.id, places }, true); }
+    });
+  } catch (err) {
+    showError(err);
+    if (added) render(); // сами упражнения уже записаны: показываем их
+    return;
+  } finally {
+    copying.delete(key);
+  }
+  toast(`Скопировано: ${added}`);
   render();
 }
 
@@ -3089,7 +3111,7 @@ function viewRef(id) {
     h('div', { class: 'section' }, h('h1', { class: 'h1', text: 'Справочник' }), h('span', { class: 'muted small', text: `${REF.articles.length} ${plural(REF.articles.length, "статья", "статьи", "статей")}` })),
     h('label', { class: 'field', style: 'margin-bottom:8px' }, h('span', { text: 'Найти в справочнике' }), h('input', { class: 'input', id: 'refq', type: 'search', placeholder: 'Например: колени внутрь, белок, СЛР', value: REF.q, oninput: onq })),
     h('div', { class: 'seg ref-seg' }, [['', 'Все'], ...REF.sections.map((s) => [s.file, s.title])].map(([f, t]) =>
-      h('button', { class: REF.sec === f ? 'is-active' : '', text: t, onclick: () => { REF.sec = f; render(); } }))),
+      h('button', { class: REF.sec === f ? 'is-active' : '', text: t, onclick: () => { REF.sec = f; render(true); } }))),
     h('div', { id: 'reflist' }, refList()),
   ];
 }
