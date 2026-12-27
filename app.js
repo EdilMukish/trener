@@ -12,7 +12,7 @@ import { runTour } from './tour.js';
 import { smooth, fadeIn } from './motion.js';
 import { nameEn, nameRu, youtubeSearch, nameHas, norm } from './names-en.js';
 
-const APP_VERSION = 'v61'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v62'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -80,7 +80,7 @@ const ICONS = {
   clock: 'M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z', info: 'M12 11v5M12 8v.5M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
   // Где тренируется и кто отмечает.
   dumbbell: 'M6 7a1 1 0 0 1 1-1h1a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V7ZM15 7a1 1 0 0 1 1-1h1a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-1a1 1 0 0 1-1-1V7ZM6 9H3.5v6H6M18 9h2.5v6H18M9 12h6', home: 'M4 11l8-7 8 7M6 9.5V20h12V9.5M10 20v-5h4v5',
-  tree: 'M12 3l5 6.5h-3l4 6H6l4-6H7L12 3ZM12 15.5V21', laptop: 'M5 16V6.5A1.5 1.5 0 0 1 6.5 5h11A1.5 1.5 0 0 1 19 6.5V16M2.5 19h19',
+  pullup: 'M3 4h18M6.5 4l3 7h5l3-7M12 6.2a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 1 0 0-2.6M12 11v5l-2.5 5M12 16l2.5 5',
   phone: 'M8 3h8a1.5 1.5 0 0 1 1.5 1.5v15A1.5 1.5 0 0 1 16 21H8a1.5 1.5 0 0 1-1.5-1.5v-15A1.5 1.5 0 0 1 8 3ZM11 18h2',
   pencil: 'M4 20l1-4L16 5l3 3L8 19l-4 1ZM14 7l3 3',
   // Сигналы и состояния.
@@ -118,8 +118,8 @@ const avatar = (name, cls = '', id = '') => h('span', { class: `av${cls ? ` ${cl
 // Значок вместо слова. Для скринридера и подсказки мышью слова остаются.
 const sig = (name, label, text = null, cls = '') => h('span', { class: `sig${cls ? ` ${cls}` : ''}`, role: 'img', 'aria-label': label, 'data-tip': label },
   icon(name), text === null ? null : h('span', { text }));
-const FMT_ICON = { gym: 'dumbbell', home: 'home', outdoor: 'tree', remote: 'laptop' };
-const PLACE_ICON = { Зал: 'dumbbell', Дом: 'home', Площадка: 'tree' };
+const FMT_ICON = { gym: 'dumbbell', home: 'home', outdoor: 'pullup' };
+const PLACE_ICON = { Зал: 'dumbbell', Дом: 'home', Площадка: 'pullup' };
 const STEP_ICON = { parq: 'shield', pain: 'bolt', meso: 'listPlus', regress: 'trendDown', program: 'listPlus', date: 'cal', send: 'send', write: 'comment', note: 'comment', prep: 'listPlus', restart: 'repeat', ok: 'checkCircle', wait: 'hourglass' };
 
 // Сигнал коротко: значок говорит, о чём он, словами остаётся то, что значком не скажешь.

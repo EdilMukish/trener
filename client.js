@@ -226,7 +226,7 @@ function trainerLink(text) {
   return h('a', { class: 'btn btn--small ask', href, target: '_blank', rel: 'noopener', text: 'Написать тренеру', 'aria-label': `Написать тренеру в ${tg ? 'Telegram' : 'WhatsApp'}` });
 }
 
-// Поля для своей записи результатов (дома и удалённо).
+// Поля для своей записи результатов (дома и на площадке).
 function logFields(r, p, logWeek, c, scheme) {
   const day = logDay();
   const saved = (S.data.logs || []).find((l) => l.plan_row_id === r.id && l.date === day);

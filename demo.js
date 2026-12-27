@@ -95,7 +95,7 @@ export async function demoData() {
   const clients = [
     { ...base, id: demoId('c'), name: 'Айгерим Сапарова', age: 29, sex: 'Ж', level: 'Средний', goal: 'Сила и осанка', format: 'gym', scheme_id: scheme.id, start_date: isoDate(demoMonday(4)), share_token: 'demo' },
     { ...base, id: demoId('c'), name: 'Данияр Ахметов', age: 34, sex: 'М', goal: 'Минус 6 кг к лету', format: 'home', equipment: 'Гантели 2×12 кг, резинки', scheme_id: scheme.id, start_date: isoDate(demoMonday(3)), fms: { 4: { l: 1, r: 2, pain: true } } },
-    { ...base, id: demoId('c'), name: 'Мария Ким', age: 41, sex: 'Ж', goal: 'Спина без боли', format: 'remote', equipment: 'Коврик, резинки', scheme_id: scheme.id, start_date: isoDate(demoMonday(2)) },
+    { ...base, id: demoId('c'), name: 'Мария Ким', age: 41, sex: 'Ж', goal: 'Спина без боли', format: 'home', equipment: 'Коврик, резинки', scheme_id: scheme.id, start_date: isoDate(demoMonday(2)) },
     { ...base, id: demoId('c'), name: 'Тимур Абенов', age: 25, sex: 'М', goal: 'Набор массы', format: 'gym', scheme_id: schemes[1]?.id || scheme.id, start_date: isoDate(plusDays(demoMonday(0), 7)) },
   ];
   const [a, d, m] = clients;

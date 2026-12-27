@@ -14,14 +14,17 @@ export const CLIENT_FORMATS = [
   { id: 'gym', label: 'В зале', place: 'Зал', self: false },
   { id: 'home', label: 'Дома', place: 'Дом', self: true },
   { id: 'outdoor', label: 'На площадке', place: 'Площадка', self: true },
-  { id: 'remote', label: 'Удалённо', place: 'Дом', self: true },
 ];
-export function formatOf(client) { return CLIENT_FORMATS.find((f) => f.id === client?.format) || CLIENT_FORMATS[0]; }
+// Формата «Удалённо» больше нет (он повторял «Дома»): старые записи с 'remote' считаются домашними.
+export function formatOf(client) {
+  const id = client?.format === 'remote' ? 'home' : client?.format;
+  return CLIENT_FORMATS.find((f) => f.id === id) || CLIENT_FORMATS[0];
+}
 // Место тренировки: своё у тренировки или по формату клиента.
 export function placeOf(client, meso, workout) {
   return ((client?.places || {})[meso] || (client?.places || {})[String(meso)] || {})[workout] || formatOf(client).place;
 }
-// Сам ли клиент отмечает результаты (дома, на площадке и удалённо — да).
+// Сам ли клиент отмечает результаты (дома и на площадке — да).
 export function selfLogs(client) { return formatOf(client).self; }
 const DAY_NAMES = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 
