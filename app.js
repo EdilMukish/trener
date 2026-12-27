@@ -12,7 +12,7 @@ import { runTour } from './tour.js';
 import { smooth, fadeIn } from './motion.js';
 import { nameEn, nameRu, youtubeSearch, nameHas, norm } from './names-en.js';
 
-const APP_VERSION = 'v63'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v64'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -814,12 +814,15 @@ function skPage() {
 async function busy(btn, label, fn) {
   const kids = [...btn.childNodes];
   const solo = btn.classList.contains('icon');
+  const had = document.activeElement === btn;
   btn.setAttribute('aria-busy', 'true');
   const t = setTimeout(() => { btn.disabled = true; btn.classList.add('is-loading'); if (!solo) btn.textContent = label; }, 100);
   try { return await fn(); } finally {
     clearTimeout(t);
     btn.removeAttribute('aria-busy'); btn.disabled = false; btn.classList.remove('is-loading');
     if (!solo && btn.textContent === label) btn.replaceChildren(...kids);
+    // Выключенная кнопка теряет фокус: возвращаем, если он никуда больше не перешёл.
+    if (had && document.activeElement === document.body) btn.focus({ preventScroll: true });
   }
 }
 
@@ -2198,12 +2201,17 @@ function workoutBlock(c, m, w, list, flags) {
   };
   // Свёрнутость запоминаем в браузере: переживает перерисовку и перезагрузку.
   const fold = `trainee:fold:${c.id}:${m}:${w}`;
-  const add = async () => {
+  const add = async (e) => {
+    const btn = e.currentTarget;
+    if (btn.getAttribute('aria-busy') === 'true') return; // второе нажатие не должно завести дубль
     localStorage.removeItem(fold);
     const last = list[list.length - 1];
     const block = nextBlock(last?.block);
     const meta = SCHEME_REPS(c, m);
-    const row = await save('plan_rows', { client_id: c.id, meso: m, workout: w, block, ord: (last?.ord ?? -1) + 1, name: PICK_NAME, sets: 3, reps: meta.reps, rest: meta.rest, loads: [null, null, null, null] });
+    let row;
+    try {
+      row = await busy(btn, 'Добавляю…', () => save('plan_rows', { client_id: c.id, meso: m, workout: w, block, ord: (last?.ord ?? -1) + 1, name: PICK_NAME, sets: 3, reps: meta.reps, rest: meta.rest, loads: [null, null, null, null] }));
+    } catch { return; } // ошибку уже показал save()
     render();
     exercisePicker(c, row, place);
   };
@@ -2688,10 +2696,14 @@ function measurementsBlock(c) {
       h('div', { style: 'flex:1;max-width:240px' }, field('Грудь, см', input('', (v) => { d.chest = v; }, { inputmode: 'decimal' }))),
       h('span', { class: 'spacer' }),
       h('button', { class: 'btn btn--primary btn--small', text: 'Добавить замер', onclick: async (e) => {
-        const fields = [...e.currentTarget.closest('.row').parentElement.querySelectorAll('input[inputmode]')];
+        const btn = e.currentTarget;
+        if (btn.getAttribute('aria-busy') === 'true') return; // второе нажатие не должно завести дубль
+        const fields = [...btn.closest('.row').parentElement.querySelectorAll('input[inputmode]')];
         if (!checkFields(fields)) return;
         if (![d.weight, d.waist, d.hips, d.chest].some((v) => v !== '')) { markInvalid(mWeight, 'Впиши хотя бы один замер, например вес'); mWeight.focus(); return; }
-        await save('measurements', { client_id: c.id, date: d.date, weight: n(d.weight), waist: n(d.waist), hips: n(d.hips), chest: n(d.chest) });
+        try {
+          await busy(btn, 'Добавляю…', () => save('measurements', { client_id: c.id, date: d.date, weight: n(d.weight), waist: n(d.waist), hips: n(d.hips), chest: n(d.chest) }));
+        } catch { return; } // ошибку уже показал save(), введённое остаётся в полях
         render();
       } })));
 }
