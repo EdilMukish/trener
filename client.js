@@ -207,8 +207,8 @@ function paint() {
 function weekLane(c, scheme, wi) {
   const cells = Array.from({ length: WEEKS }, (_, i) => {
     const w = i + 1;
-    const cls = [wi.started && (wi.finished || w < wi.week) ? 'is-done' : '', wi.started && !wi.finished && w === wi.week ? 'is-now' : '', weekMeta(c, scheme, w).type === 'Разгрузка' ? 'is-unload' : ''].filter(Boolean).join(' ');
-    return h('i', { class: cls || null, title: `Неделя ${w}` });
+    const cls = [wi.started && (wi.finished || w < wi.week) ? 'is-done' : '', wi.started && !wi.finished && w === wi.week ? 'is-now' : '', weekMeta(c, scheme, w).type === 'Разгрузка' ? 'is-unload' : '', `is-m${mesoOf(w)}`].filter(Boolean).join(' ');
+    return h('i', { class: cls, title: `Неделя ${w}` });
   });
   return h('div', { class: 'cl__lane' }, h('div', { class: 'lane', 'aria-hidden': 'true' }, cells),
     h('div', { class: 'lane__lbl' }, h('span', { text: 'Неделя 1' }), h('span', { text: 'Пунктир: разгрузка' }), h('span', { text: '12' })));

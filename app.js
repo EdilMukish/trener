@@ -12,7 +12,7 @@ import { runTour } from './tour.js';
 import { smooth, fadeIn } from './motion.js';
 import { nameEn, nameRu, youtubeSearch, nameHas, norm } from './names-en.js';
 
-const APP_VERSION = 'v60'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v61'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -111,7 +111,9 @@ const markLanes = () => h('span', { class: 'mark__lanes', 'aria-hidden': 'true' 
 
 // Инициалы вместо фото: «Айгерим Сапарова» → «АС».
 const initials = (name) => String(name || '').trim().split(/\s+/).slice(0, 2).map((x) => x[0] || '').join('').toUpperCase();
-const avatar = (name, cls = '') => h('span', { class: `av${cls ? ` ${cls}` : ''}`, 'aria-hidden': 'true', text: initials(name) });
+// Свой цвет клиента по номеру его записи. Без номера (список дня) цвет кружка показывает состояние.
+const tint = (id) => [...String(id)].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) >>> 0, 7) % 6;
+const avatar = (name, cls = '', id = '') => h('span', { class: `av${cls ? ` ${cls}` : ''}${id ? ` av--c${tint(id)}` : ''}`, 'aria-hidden': 'true', text: initials(name) });
 
 // Значок вместо слова. Для скринридера и подсказки мышью слова остаются.
 const sig = (name, label, text = null, cls = '') => h('span', { class: `sig${cls ? ` ${cls}` : ''}`, role: 'img', 'aria-label': label, 'data-tip': label },
@@ -146,7 +148,7 @@ function weekBars(pp, cls = '') {
   const tip = (w) => (w.state === 'next' ? 'впереди' : w.state === 'blank' || w.state === 'miss' ? 'записей нет' : `${w.fact} из ${w.plan}`);
   const flat = pp.weeks.every((w) => w.state === 'next' || w.state === 'blank');
   return h('div', { class: `wk${cls}${flat ? ' wk--flat' : ''}`, role: 'img', 'aria-label': label }, pp.weeks.map((w, i) => h('i', {
-    class: `is-${w.state}${w.unload ? ' is-unload' : ''}`,
+    class: `is-${w.state} is-m${mesoOf(w.week)}${w.unload ? ' is-unload' : ''}`,
     style: `--i:${i};--r:${w.ratio}`,
     title: `Неделя ${w.week}${w.unload ? ', разгрузка' : ''}: ${tip(w)}`,
   })));
@@ -1135,7 +1137,7 @@ function clientRow(c, st, step) {
   const when = !st.lastDate ? ['Тренировок ещё не было', '—'] : d === 0 ? ['Последняя тренировка сегодня', 'сегодня']
     : d === 1 ? ['Последняя тренировка вчера', 'вчера'] : [`Последняя тренировка ${d} дн. назад`, `${d} дн. назад`];
   return dtRow(() => openClient(c, step.from), [
-    h('div', { class: 'dt__main cr__main' }, avatar(c.name),
+    h('div', { class: 'dt__main cr__main' }, avatar(c.name, '', c.id),
       h('div', {},
         h('button', { class: 'dt__link', text: c.name }),
         h('div', { class: 'muted small cr__sub' }, sig(FMT_ICON[fmt.id], fmt.label), h('span', { text: c.goal || 'Цель не указана' })))),
@@ -1465,7 +1467,7 @@ function viewClient(c) {
         tab === 'profile' ? null : iconBtn(flow.anketa ? 'Открыть анкету' : 'Открыть анкету: не заполнена', 'form', () => open('profile'), flow.anketa ? {} : { class: 'icon icon--dot' }),
         iconBtn('Поделиться ссылкой', 'share', (e) => shareSheet(c, e.currentTarget)),
         iconBtn('Действия с клиентом', 'more', () => clientMenu(c)))),
-    h('div', { class: 'who' }, avatar(c.name, 'av--lg'),
+    h('div', { class: 'who' }, avatar(c.name, 'av--lg', c.id),
       h('div', {},
         h('h1', { class: 'h1', text: c.name }),
         h('div', { class: 'muted who__sub' },
