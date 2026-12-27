@@ -1,5 +1,6 @@
 // POST /api/ai — ИИ-помощник тренера (Claude). Вход по тому же паролю, что и /api/data.
-// Нужны переменные Vercel: ANTHROPIC_API_KEY (обязательно), AI_MODEL (по умолчанию claude-sonnet-5-5).
+// Нужны переменные Vercel: ANTHROPIC_API_KEY (обязательно), AI_MODEL (по умолчанию claude-sonnet-5-5;
+// другая модель должна поддерживать structured outputs и effort).
 import { send, fail, checkPassword, readBody, sb, need, HttpError } from './_lib.js';
 import { placeOk, levelNum, levelName } from '../logic.js';
 
@@ -8,9 +9,12 @@ const SYSTEM = `Ты помощник фитнес-тренера. Пиши по
 При боли в движении предлагай исключить это движение, а если боль не проходит, направлять клиента к врачу.
 Данные клиента обезличены. Не придумывай данные, которых нет в контексте.`;
 
-async function claude({ system = SYSTEM, messages, tool, max_tokens = 3000 }) {
-  const body = { model: process.env.AI_MODEL || 'claude-sonnet-5-5', max_tokens, system, messages };
-  if (tool) { body.tools = [tool]; body.tool_choice = { type: 'tool', name: tool.name }; }
+// schema — ответ строго JSON по этой схеме (structured outputs): принудительный tool_choice модели 5.5 не принимают.
+// Thinking у них включён и входит в max_tokens; effort low, чтобы уложиться в 60 секунд функции Vercel.
+async function claude({ system = SYSTEM, messages, schema, max_tokens }) {
+  const output_config = { effort: 'low' };
+  if (schema) output_config.format = { type: 'json_schema', schema };
+  const body = { model: process.env.AI_MODEL || 'claude-sonnet-5-5', max_tokens, system, messages, output_config };
   const r = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'x-api-key': need('ANTHROPIC_API_KEY'), 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
@@ -21,12 +25,14 @@ async function claude({ system = SYSTEM, messages, tool, max_tokens = 3000 }) {
     const msg = data?.error?.message || `Ошибка ${r.status}`;
     throw new HttpError(r.status === 401 ? 500 : 502, r.status === 401 ? 'Ключ ANTHROPIC_API_KEY не подошёл. Проверь его в Vercel.' : `ИИ: ${msg}`);
   }
-  if (tool) {
-    const block = (data.content || []).find((b) => b.type === 'tool_use');
-    if (!block) throw new HttpError(502, 'ИИ не вернул результат, попробуй ещё раз');
-    return block.input;
-  }
-  return (data.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim();
+  if (data.stop_reason === 'refusal') throw new HttpError(502, 'ИИ: модель отказалась отвечать (refusal)');
+  // Перед ответом могут идти блоки thinking, поэтому берём только текст.
+  const text = (data.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim();
+  try {
+    if (schema) return JSON.parse(text);
+    if (text) return text;
+  } catch { /* обрезанный JSON */ }
+  throw new HttpError(502, `ИИ: пустой или обрезанный ответ (${data.stop_reason})`);
 }
 
 const trim = (v, n = 4000) => (typeof v === 'string' ? v.slice(0, n) : v);
@@ -39,33 +45,31 @@ const clientLevel = (ctx) => levelNum(ctx.client?.level) || 2;
 const suits = (e, places, flags, level) => places.some((p) => placeOk(e, p)) && !(e.flag && flags.includes(e.flag)) && (e.level || 1) <= level;
 
 // ---------- Программа на мезоцикл ----------
-const PROGRAM_TOOL = {
-  name: 'submit_program',
-  description: 'Отправить составленную программу мезоцикла',
-  input_schema: {
-    type: 'object',
-    properties: {
-      rationale: { type: 'string', description: 'Коротко, 2–4 предложения: логика программы и на что обратить внимание' },
-      rows: {
-        type: 'array',
-        items: {
-          type: 'object',
-          properties: {
-            workout: { type: 'string', description: 'T1, T2, T3 или T4' },
-            block: { type: 'string', description: 'A1, A2, B1, B2, C1, C2 (пары чередующихся сетов)' },
-            name: { type: 'string', description: 'Название упражнения ТОЧНО как в библиотеке' },
-            sets: { type: 'integer' },
-            reps: { type: 'string', description: 'например 10–12, 8, 30 с' },
-            tempo: { type: 'string' },
-            rest: { type: 'string' },
-            note: { type: 'string', description: 'Короткая подсказка по технике или пусто' },
-          },
-          required: ['workout', 'block', 'name', 'sets', 'reps'],
+const PROGRAM_SCHEMA = {
+  type: 'object',
+  properties: {
+    rationale: { type: 'string', description: 'Коротко, 2–4 предложения: логика программы и на что обратить внимание' },
+    rows: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          workout: { type: 'string', description: 'T1, T2, T3 или T4' },
+          block: { type: 'string', description: 'A1, A2, B1, B2, C1, C2 (пары чередующихся сетов)' },
+          name: { type: 'string', description: 'Название упражнения ТОЧНО как в библиотеке' },
+          sets: { type: 'integer' },
+          reps: { type: 'string', description: 'например 10–12, 8, 30 с' },
+          tempo: { type: 'string' },
+          rest: { type: 'string' },
+          note: { type: 'string', description: 'Короткая подсказка по технике или пусто' },
         },
+        required: ['workout', 'block', 'name', 'sets', 'reps'],
+        additionalProperties: false,
       },
     },
-    required: ['rows', 'rationale'],
   },
+  required: ['rows', 'rationale'],
+  additionalProperties: false,
 };
 
 async function opProgram(ctx, wishes) {
@@ -100,7 +104,7 @@ FMS: ${json(ctx.fms)}
 
 Библиотека (название | паттерн | оборудование | уровень${where.length > 1 ? ' | где' : ''}):
 ${fit.map(line).join('\n')}`;
-  const out = await claude({ messages: [{ role: 'user', content: user }], tool: PROGRAM_TOOL, max_tokens: 5000 });
+  const out = await claude({ messages: [{ role: 'user', content: user }], schema: PROGRAM_SCHEMA, max_tokens: 8000 });
   const dropped = [];
   const ok = new Set(Array.from({ length: perWeek }, (_, i) => `T${i + 1}`));
   const rows = [];
@@ -118,14 +122,13 @@ ${fit.map(line).join('\n')}`;
 }
 
 // ---------- Замена упражнения ----------
-const SWAP_TOOL = {
-  name: 'submit_options',
-  description: 'Отправить варианты замены',
-  input_schema: {
-    type: 'object',
-    properties: { options: { type: 'array', maxItems: 3, items: { type: 'object', properties: { name: { type: 'string', description: 'Название ТОЧНО как в списке кандидатов' }, why: { type: 'string', description: 'Одно короткое предложение' } }, required: ['name', 'why'] } } },
-    required: ['options'],
+const SWAP_SCHEMA = {
+  type: 'object',
+  properties: {
+    options: { type: 'array', items: { type: 'object', properties: { name: { type: 'string', description: 'Название ТОЧНО как в списке кандидатов' }, why: { type: 'string', description: 'Одно короткое предложение' } }, required: ['name', 'why'], additionalProperties: false } },
   },
+  required: ['options'],
+  additionalProperties: false,
 };
 
 async function opSwap(ctx) {
@@ -146,7 +149,7 @@ async function opSwap(ctx) {
 Дома и на площадке учитывай инвентарь клиента (equipment).
 Кандидаты (название | паттерн | оборудование | уровень):
 ${cands.map(libLine).join('\n')}`;
-  const out = await claude({ messages: [{ role: 'user', content: user }], tool: SWAP_TOOL, max_tokens: 800 });
+  const out = await claude({ messages: [{ role: 'user', content: user }], schema: SWAP_SCHEMA, max_tokens: 2000 });
   const names = new Set(cands.map((e) => e.name));
   return { options: (out.options || []).filter((o) => names.has(o.name)).slice(0, 3) };
 }
@@ -157,7 +160,7 @@ async function opReview(ctx) {
 ${json(ctx)}
 
 Формат ответа: обычный текст без markdown-разметки (без **, #, таблиц). Три короткие секции с заголовками строкой: «Что растёт», «На что обратить внимание», «Что изменить в следующем мезоцикле». В каждой 2–4 пункта через «— ». Опирайся только на данные; если данных мало, так и скажи.`;
-  return { text: await claude({ messages: [{ role: 'user', content: user }], max_tokens: 1500 }) };
+  return { text: await claude({ messages: [{ role: 'user', content: user }], max_tokens: 3000 }) };
 }
 
 async function opChat(ctx, messages) {
@@ -165,7 +168,7 @@ async function opChat(ctx, messages) {
     .map((m) => ({ role: m.role, content: trim(m.content, 3000) }));
   if (!msgs.length || msgs[msgs.length - 1].role !== 'user') throw new HttpError(400, 'Нет вопроса');
   const system = `${SYSTEM}\nНиже контекст по клиенту. Отвечай на вопросы тренера по нему; если ответа в данных нет, скажи об этом.\nКонтекст: ${json(ctx)}\nОтвет: обычный текст без markdown-разметки, до 150 слов, если не просили подробнее.`;
-  return { text: await claude({ system, messages: msgs, max_tokens: 1000 }) };
+  return { text: await claude({ system, messages: msgs, max_tokens: 2000 }) };
 }
 
 export default async function handler(req, res) {

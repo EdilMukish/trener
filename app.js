@@ -11,7 +11,7 @@ import { demoApi } from './demo.js';
 import { runTour } from './tour.js';
 import { nameEn, nameRu, youtubeSearch, nameHas, norm } from './names-en.js';
 
-const APP_VERSION = 'v58'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v59'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -2813,10 +2813,10 @@ function viewLibrary() {
     topBar(h('button', { class: 'btn btn--ghost btn--small', onclick: () => go('#/'), text: 'Клиенты' })),
     h('div', { class: 'section' }, h('h1', { class: 'h1', text: 'Упражнения' }), h('button', { class: 'btn btn--primary btn--small', text: 'Добавить упражнение', onclick: () => exerciseSheet({ gym: true }) })),
     levels ? null : h('p', { class: 'flow-warn', style: 'margin-bottom:12px', text: 'Чтобы появились уровни и новые упражнения, выполни файл schema.sql в Supabase → SQL Editor ещё раз и обнови страницу.' }),
-    h('div', { class: 'grid2', style: 'margin-bottom:8px' },
+    h('div', { class: 'grid2', style: 'margin-bottom:16px' },
       field(`Найти среди ${S.data.exercises.length}`, h('input', { class: 'input', id: 'libq', type: 'search', placeholder: 'тяга или row', value: S.libQ, oninput: (e) => { S.libQ = e.target.value; S.libPage = 1; const pos = e.target.selectionStart; render(); const el = $('#libq'); el.focus(); el.setSelectionRange(pos, pos); } })),
       field('Паттерн движения', select([['', 'Все паттерны'], ...patterns], S.libPattern, (v) => { S.libPattern = v; S.libPage = 1; render(); }))),
-    h('div', { class: levels ? 'grid4' : 'grid3', style: 'margin-bottom:8px' },
+    h('div', { class: levels ? 'grid4' : 'grid3', style: 'margin-bottom:16px' },
       field('Где', select([['', 'Любое место'], ...PLACES], S.libPlace, (v) => { S.libPlace = v; S.libPage = 1; render(); })),
       levels ? field('Уровень', select([['', 'Любой'], ...LEVEL_OPTIONS], S.libLevel, (v) => { S.libLevel = v; S.libPage = 1; render(); })) : null,
       field('Инвентарь', select([['', 'Любой'], ...equipList(S.data.exercises)], S.libEquip, (v) => { S.libEquip = v; S.libPage = 1; render(); })),
