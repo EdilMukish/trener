@@ -12,7 +12,7 @@ import { runTour } from './tour.js';
 import { smooth, fadeIn } from './motion.js';
 import { nameEn, nameRu, youtubeSearch, nameHas, norm } from './names-en.js';
 
-const APP_VERSION = 'v62'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v63'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -1324,9 +1324,14 @@ function newClientSheet() {
     field('Дата старта', input(d.start_date, (v) => { d.start_date = v; }, { type: 'date' }))),
   (wrap) => [
     h('button', { class: 'btn btn--ghost', onclick: () => wrap.remove(), text: 'Отмена' }),
-    h('button', { class: 'btn btn--primary', text: 'Добавить', onclick: async () => {
-      if (!checkFields([nameIn])) return;
-      const c = await save('clients', { name: d.name.trim(), goal: d.goal.trim() || null, format: d.format, scheme_id: d.scheme_id || null, start_date: d.start_date || null, weeks: [], meso: [] });
+    h('button', { class: 'btn btn--primary', text: 'Добавить', onclick: async (e) => {
+      const btn = e.currentTarget;
+      // Пока карточка создаётся, второе нажатие не должно завести дубль.
+      if (btn.getAttribute('aria-busy') === 'true' || !checkFields([nameIn])) return;
+      let c;
+      try {
+        c = await busy(btn, 'Добавляю…', () => save('clients', { name: d.name.trim(), goal: d.goal.trim() || null, format: d.format, scheme_id: d.scheme_id || null, start_date: d.start_date || null, weeks: [], meso: [] }));
+      } catch { return btn.focus(); } // ошибку уже показал save(), введённое остаётся в шторке
       wrap.remove();
       S.tab[c.id] = 'profile';
       go(`#/c/${c.id}`);
