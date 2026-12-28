@@ -12,7 +12,7 @@ import { runTour } from './tour.js';
 import { smooth, fadeIn } from './motion.js';
 import { nameEn, nameRu, youtubeSearch, nameHas, norm } from './names-en.js';
 
-const APP_VERSION = 'v65'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v66'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
