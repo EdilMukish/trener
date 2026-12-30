@@ -57,10 +57,11 @@ html { scroll-padding-top: 80px; scroll-padding-bottom: 96px; }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; color: var(--ink); }
-html { background: #eaf3fe; }
-/* Фон стоит на месте, пока страница листается. */
+html { background: #e8f3fe; }
+/* Фон стоит на месте, пока страница листается. Сверху он того же цвета, что theme-color:
+   иначе в приложении на экране «Домой» под часами видна граница. */
 body::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none;
-  background: radial-gradient(120vmax 60vh at 100% 0%, rgba(205, 198, 255, .85), transparent 65%), radial-gradient(110vmax 60vh at 0% 0%, rgba(196, 229, 255, .95), transparent 65%), linear-gradient(180deg, #e4f1fe 0%, #f1f1fe 55%, #f7f9ff 100%); }
+  background: linear-gradient(180deg, #e8f3fe, rgba(232, 243, 254, 0) 128px), radial-gradient(120vmax 60vh at 100% 0%, rgba(205, 198, 255, .85), transparent 65%), radial-gradient(110vmax 60vh at 0% 0%, rgba(196, 229, 255, .95), transparent 65%), linear-gradient(180deg, #e4f1fe 0%, #f1f1fe 55%, #f7f9ff 100%); }
 body {
   font: 400 16px/1.5 var(--font);
   -webkit-font-smoothing: antialiased;
@@ -266,9 +267,9 @@ label > .field__err { display: block; margin-top: 4px; }
 .arc__svg { display: block; width: 100%; height: auto; overflow: visible; }
 .arc__tray { fill: none; stroke: #fff; stroke-width: 34; stroke-linecap: round; filter: drop-shadow(0 10px 14px rgba(73, 77, 190, .16)); }
 .arc__seg { stroke-linejoin: round; fill: var(--c); stroke: var(--c); }
-.arc__seg.is-planned, .arc__seg.is-next, .arc__seg.is-blank { --c: #dde1f5 !important; } /* сильнее цвета из style у отрезка */
-.arc__seg.is-missed, .arc__seg.is-miss { fill: var(--rose); stroke: var(--rose); }
-.arc__seg.is-today, .arc__seg.is-now { fill: var(--ink); stroke: var(--ink); }
+.arc__seg.is-next, .arc__seg.is-blank { --c: #dde1f5 !important; } /* сильнее цвета из style у отрезка */
+.arc__seg.is-miss { fill: var(--rose); stroke: var(--rose); }
+.arc__seg.is-now { fill: var(--ink); stroke: var(--ink); }
 .arc__seg.is-part { opacity: .6; }
 .arc__in { position: absolute; inset: auto 0 6%; display: grid; justify-items: center; gap: 2px; text-align: center; }
 .arc__in b { font-size: 64px; line-height: 1; font-weight: 500; letter-spacing: -.05em; font-variant-numeric: proportional-nums; }
@@ -995,18 +996,20 @@ a.back { text-decoration: none; }
 .seg { background: var(--pit); }
 @media (hover: hover) { .seg button:not(.is-active):hover { color: var(--ink); } }
 
-/* ---------- Неделя: дуга и блоки тренировок по дням ---------- */
+/* ---------- Неделя: счёт и блоки тренировок по дням ---------- */
 .week { container-type: inline-size; margin: 0 0 32px; }
 .week__body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
-.week__track { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
-.week__head { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 4px; margin: 0; }
-.week__title { display: block; margin: 0; font: 500 14px/1.25 var(--font); letter-spacing: 0; color: var(--muted); }
-.week__key { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 20px; margin: 0; padding: 0; list-style: none; font-size: 14px; }
+.week__track { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 8px; padding: 16px 8px 8px; border-radius: var(--radius-l); background: var(--surface); box-shadow: var(--shadow); }
+.week__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; margin: 0; padding: 0 8px; }
+.week__title { margin: 0; font: 500 16px/1.25 var(--font); letter-spacing: -.01em; color: var(--ink); }
+.week__sum { margin: 0; font-size: 14px; color: var(--muted); }
+.week__sum b { font-weight: 500; color: var(--ink); }
+.week__key { display: flex; flex-wrap: wrap; gap: 4px 20px; width: 100%; margin: 0; padding: 0; list-style: none; font-size: 14px; }
 .week__key li { display: flex; align-items: center; gap: 8px; }
 .week__key i { width: 10px; height: 10px; border-radius: 3px; }
 .week__key .is-today { background: var(--ink); }
 .week__key .is-missed { background: var(--rose); }
-.week__days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0; padding: 8px; border-radius: var(--radius-l); background: var(--surface); box-shadow: var(--shadow); }
+.week__days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0; }
 .wday { position: relative; display: grid; grid-template-rows: 84px auto auto; justify-items: center; gap: 2px; min-width: 0; min-height: 0; padding: 8px 2px; border: 0; border-radius: 16px; color: var(--muted); }
 .wday__wd { margin-top: 6px; font-size: 12px; line-height: 1.25; }
 .wday__n { min-width: 32px; padding: 5px 0; border-radius: 999px; font-size: 16px; font-weight: 500; line-height: 1; color: var(--ink); }
@@ -1036,10 +1039,9 @@ a.back { text-decoration: none; }
 @media (hover: hover) { .dlist .btn--primary:hover { background: var(--accent-deep); } }
 @container (min-width: 800px) {
   .week__body { grid-template-columns: minmax(0, 8fr) minmax(0, 5fr); gap: 16px; }
-  .week__track { grid-template-columns: 300px minmax(0, 1fr); align-items: center; gap: 24px; padding: 24px; border-radius: 28px; background: var(--aurora); box-shadow: var(--shadow); }
-  .week__head { justify-content: center; align-items: center; }
-  .week__key { flex-direction: column; margin-top: 4px; gap: 2px; }
-  .week__days { align-self: stretch; gap: 4px; padding: 12px; background: rgba(255, 255, 255, .82); }
+  .week__track { padding: 20px 12px 12px; }
+  .week__head { padding: 0 12px; }
+  .week__days { gap: 4px; }
   .wday { grid-template-rows: minmax(120px, 1fr) auto auto; padding: 8px 4px; }
   .wday__wd { font-size: 14px; }
   .stack { padding-inline: 22%; }

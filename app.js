@@ -13,7 +13,7 @@ import { smooth, fadeIn } from './motion.js';
 import { arcSvg, spectrum } from './arc.js';
 import { nameEn, nameRu, youtubeSearch, nameHas, norm } from './names-en.js';
 
-const APP_VERSION = 'v68'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v69'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -879,7 +879,7 @@ const BUSY = 4;
 const LIST_MAX = 5; // столько ждущих видно в списке дня, остальные под строкой «Ещё»
 const TALLY = [['done', 'check', 'проведено'], ['missed', 'x', 'нет записи'], ['today', 'clock', 'ждут'], ['planned', 'clock', 'по плану']];
 
-// Неделя по дням: стеки тренировок, рядом список выбранного дня с кнопкой записи.
+// Неделя по дням: счёт за неделю, стеки тренировок, рядом список выбранного дня с кнопкой записи.
 function weekCard(clients, t) {
   const days = weekBoard([...clients].sort((a, b) => a.name.localeCompare(b.name, 'ru'))
     .map((c) => ({ client: c, scheme: schemeOf(c), rows: programOf(c), logs: logsOf(c) })), t);
@@ -943,7 +943,6 @@ function weekCard(clients, t) {
   };
   const [moreLabel, moreIc] = sel.iso === now ? ['Ещё ждут', 'clock'] : sel.iso < now ? ['Ещё без записи', 'xCircle'] : ['Ещё по плану', 'clock'];
 
-  const AO = { done: 0, missed: 1, today: 2, planned: 3 };
   const done = all.filter((x) => x.status === 'done').length;
   const range = fmtRange(days[0].date, days[6].date);
   const lost = all.filter((x) => x.status === 'missed').length;
@@ -951,13 +950,11 @@ function weekCard(clients, t) {
   return h('section', { class: 'week', 'aria-labelledby': 'week-h' },
     h('div', { class: 'week__body' }, h('div', { class: 'week__track' },
       h('div', { class: 'week__head' },
-        h('div', { class: 'arc' },
-          arcSvg(days.flatMap((d, k) => [...d.items].sort((a, b) => AO[a.status] - AO[b.status]).map((x, i) => ({ t: k / 6, state: x.status, brk: !i }))), all.length ? `Проведено ${done} из ${all.length} ${ofWorkouts(all.length)}` : 'На этой неделе тренировок нет'),
-          h('div', { class: 'arc__in', 'aria-hidden': 'true' }, h('b', { text: done }), h('span', { text: all.length ? `из ${all.length} ${ofWorkouts(all.length)}` : 'тренировок на неделе' }))),
         h('h2', { class: 'week__title', id: 'week-h', 'aria-label': `Неделя ${range}`, text: range }),
-        h('ul', { class: 'week__key' },
+        h('p', { class: 'week__sum' }, all.length ? ['Проведено ', h('b', { text: done }), ` из ${all.length}`] : 'Тренировок нет'),
+        wait || lost ? h('ul', { class: 'week__key' },
           wait ? h('li', {}, h('i', { class: 'is-today' }), `ждём сегодня: ${wait}`) : null,
-          lost ? h('li', {}, h('i', { class: 'is-missed' }), `без записи: ${lost}`) : null)),
+          lost ? h('li', {}, h('i', { class: 'is-missed' }), `без записи: ${lost}`) : null) : null),
       h('div', { class: 'week__days', style: `--max:${Math.max(1, ...days.map((d) => d.items.length))}` }, days.map(dayBtn))),
       h('div', { class: 'dlist' },
         h('h3', { class: 'dlist__h', text: `${sel.iso === now ? 'Сегодня' : upperFirst(dayFull(sel.date))}, ${fmtLong(sel.date)}` }),
