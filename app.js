@@ -12,7 +12,7 @@ import { runTour } from './tour.js';
 import { smooth, fadeIn } from './motion.js';
 import { nameEn, nameRu, youtubeSearch, nameHas, norm } from './names-en.js';
 
-const APP_VERSION = 'v66'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v67'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -1974,8 +1974,8 @@ function tabProgram(c) {
     h('button', { class: 'btn btn--small', text: 'Вернуть прошлый цикл', onclick: () => undoCycle(c) })) : null;
 
   const mesoTabs = h('div', { class: 'row', style: 'margin-bottom:12px' },
-    h('div', { class: 'seg seg--meso' }, [1, 2, 3].map((i) => h('button', { class: [i === m ? 'is-active' : '', i === nowMeso ? 'is-now' : ''].filter(Boolean).join(' ') || null, 'data-tip': i === nowMeso ? 'Клиент сейчас в этом мезоцикле' : null, onclick: () => { S.meso[c.id] = i; render(true); } },
-      i === nowMeso ? h('span', { class: 'seg__now', 'aria-hidden': 'true' }) : null, h('span', { class: 'seg__main', text: `МЦ${i}` }), h('span', { class: 'seg__sub', text: `нед. ${i * 4 - 3}–${i * 4}` }), i === nowMeso ? h('span', { class: 'sr-only', text: ' (сейчас)' }) : null))),
+    h('div', { class: 'seg seg--meso' }, [1, 2, 3].map((i) => h('button', { class: i === m ? 'is-active' : null, 'data-tip': i === nowMeso ? 'Клиент сейчас в этом мезоцикле' : null, onclick: () => { S.meso[c.id] = i; render(true); } },
+      h('span', { class: 'seg__main', text: `МЦ${i}` }), h('span', { class: 'seg__sub', text: `нед. ${i * 4 - 3}–${i * 4}` }), i === nowMeso ? h('span', { class: 'sr-only', text: ' (сейчас)' }) : null))),
     h('span', { class: 'spacer' }),
     h('button', { class: 'btn btn--small', text: 'Составить с ИИ', onclick: () => aiProgramSheet(c, m) }),
     m > 1 ? h('button', { class: 'btn btn--small', text: `Скопировать из МЦ${m - 1}`, onclick: (e) => copyMeso(c, m - 1, m, e.currentTarget) }) : null);
