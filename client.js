@@ -6,6 +6,7 @@ import {
 import { demoShare } from './demo.js';
 import { runTour } from './tour.js';
 import { smooth } from './motion.js';
+import { arcSvg } from './arc.js';
 import { nameEn, nameRu, youtubeSearch } from './names-en.js';
 // iOS Safari включает :active только если на странице есть touchstart
 document.addEventListener('touchstart', () => {}, { passive: true });
@@ -193,25 +194,27 @@ function paint() {
 
   const ready = !!c.start_date && rows.length > 0 && wi.started && !wi.finished;
   root.replaceChildren(...[
-    h('div', { class: 'top' }, h('div', { class: 'mark' }, h('span', { class: 'mark__lanes', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), 'trainee'),
-      wi.started && !wi.finished ? chip(`Неделя ${wi.week} из ${WEEKS}`) : null),
+    h('div', { class: 'top' }, h('div', { class: 'mark' }, h('span', { class: 'mark__lanes', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), 'trainee')),
     h('h1', { class: 'cl__hello', text: `Привет, ${c.first_name}` }),
-    c.start_date ? weekLane(c, scheme, wi) : null,
+    c.start_date ? weekArc(c, scheme, wi) : null,
     tabs, body,
     ready ? h('button', { class: 'btn btn--ghost btn--small tour-again', text: 'Как пользоваться', onclick: startIntro }) : null].filter(Boolean));
   restoreFocus(root, fk);
   if (ready && !touring && !introSeen() && !(S.data.logs || []).length && root.querySelector('.ex-card')) startIntro();
 }
 
-// Дорожка из 12 недель: пройденные, текущая и разгрузочные.
-function weekLane(c, scheme, wi) {
-  const cells = Array.from({ length: WEEKS }, (_, i) => {
+// Дуга из 12 недель: пройденные, текущая и разгрузочные.
+function weekArc(c, scheme, wi) {
+  const segs = Array.from({ length: WEEKS }, (_, i) => {
     const w = i + 1;
-    const cls = [wi.started && (wi.finished || w < wi.week) ? 'is-done' : '', wi.started && !wi.finished && w === wi.week ? 'is-now' : '', weekMeta(c, scheme, w).type === 'Разгрузка' ? 'is-unload' : '', `is-m${mesoOf(w)}`].filter(Boolean).join(' ');
-    return h('i', { class: cls, title: `Неделя ${w}` });
+    const state = !wi.started ? 'next' : !wi.finished && w === wi.week ? 'now' : wi.finished || w < wi.week ? 'full' : 'next';
+    return { t: i / 11, state, brk: i % 4 === 0, thin: weekMeta(c, scheme, w).type === 'Разгрузка' };
   });
-  return h('div', { class: 'cl__lane' }, h('div', { class: 'lane', 'aria-hidden': 'true' }, cells),
-    h('div', { class: 'lane__lbl' }, h('span', { text: 'Неделя 1' }), h('span', { text: 'Пунктир: разгрузка' }), h('span', { text: '12' })));
+  const text = !wi.started ? 'Скоро старт' : wi.finished ? 'Цикл пройден' : null;
+  return h('div', { class: 'cl__lane' },
+    h('div', { class: 'arc' }, arcSvg(segs, text || `Неделя ${wi.week} из ${WEEKS}`),
+      h('div', { class: 'arc__in', 'aria-hidden': 'true' }, text ? h('b', { class: 'is-text', text }) : [h('b', { text: wi.week }), h('span', { text: `неделя из ${WEEKS}` })])),
+    segs.some((x) => x.thin) ? h('p', { class: 'arc__key', text: 'Узкие деления: разгрузка' }) : null);
 }
 
 // Названия тренировок без кодов «T1»: клиент их не знает.

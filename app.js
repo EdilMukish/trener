@@ -10,9 +10,10 @@ import { PREP_KINDS, prepFor, prepOptions, prepWarn, insertPrep } from './prep.j
 import { demoApi } from './demo.js';
 import { runTour } from './tour.js';
 import { smooth, fadeIn } from './motion.js';
+import { arcSvg, spectrum } from './arc.js';
 import { nameEn, nameRu, youtubeSearch, nameHas, norm } from './names-en.js';
 
-const APP_VERSION = 'v67'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v68'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -68,6 +69,7 @@ function h(tag, props, ...kids) {
 }
 // Значки: тонкие линии одной толщины.
 const ICONS = {
+  users: 'M9 11.5a3.75 3.75 0 1 0 0-7.5 3.75 3.75 0 0 0 0 7.5ZM2.5 20c0-3.4 2.8-5.6 6.5-5.6s6.5 2.2 6.5 5.6M15.8 4.3a3.75 3.75 0 0 1 0 6.9M18 14.9c2.1.8 3.5 2.6 3.5 5.1',
   spark: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3ZM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z',
   door: 'M6 21V4.5A1.5 1.5 0 0 1 7.5 3h9A1.5 1.5 0 0 1 18 4.5V21M3.5 21h17M14.5 12v.5',
   down: 'M12 5v14M6 13l6 6 6-6', up: 'M12 19V5M6 11l6-6 6 6', x: 'M6 6l12 12M18 6L6 18',
@@ -673,10 +675,12 @@ const today = () => new Date();
 // ---------- Маршруты ----------
 // Свайп «назад» браузер анимирует сам: второй переход поверх него не нужен.
 let swiped = false;
+// Нижнее меню работает как вкладки: раздел меняется сразу, без перехода.
+let calm = false;
 window.addEventListener('popstate', (e) => { swiped = !!e.hasUAVisualTransition; });
 window.addEventListener('hashchange', () => {
-  render(swiped);
-  swiped = false;
+  render(swiped || calm);
+  swiped = calm = false;
   if ((location.hash || '#/') === '#/') refresh();
 });
 function go(hash) { location.hash = hash; }
@@ -889,12 +893,13 @@ function weekCard(clients, t) {
   // Стек блоков, как на тренажёре: блок = тренировка. Залит, если проведена; пустой, если записи нет.
   const busy = days.some((d) => d.items.length > BUSY);
   const ORDER = { done: 0, today: 1, planned: 2, missed: 3 };
-  const dayBtn = (d) => {
+  const dayBtn = (d, k) => {
     const n = (state) => d.items.filter((x) => x.status === state).length;
     const summary = busy ? TALLY.filter(([state]) => n(state)).map(([state, , word]) => `${word} ${n(state)}`).join(', ') || 'никого'
       : d.items.map((x) => `${x.client.name}, ${DAY_STATE[x.status]}`).join('; ') || 'никого';
     return h('button', {
       type: 'button', class: `wday${d.iso === sel.iso ? ' is-on' : ''}${d.iso === now ? ' is-today' : ''}`,
+      style: `--day:${spectrum(k / 6)};--deep:${spectrum(k / 6, .74)}`,
       'aria-pressed': String(d.iso === sel.iso),
       'aria-label': `${upperFirst(dayFull(d.date))}, ${fmtLong(d.date)}: ${summary}`,
       'data-tip': d.items.length ? upperFirst(summary) : null,
@@ -938,6 +943,7 @@ function weekCard(clients, t) {
   };
   const [moreLabel, moreIc] = sel.iso === now ? ['Ещё ждут', 'clock'] : sel.iso < now ? ['Ещё без записи', 'xCircle'] : ['Ещё по плану', 'clock'];
 
+  const AO = { done: 0, missed: 1, today: 2, planned: 3 };
   const done = all.filter((x) => x.status === 'done').length;
   const range = fmtRange(days[0].date, days[6].date);
   const lost = all.filter((x) => x.status === 'missed').length;
@@ -945,12 +951,13 @@ function weekCard(clients, t) {
   return h('section', { class: 'week', 'aria-labelledby': 'week-h' },
     h('div', { class: 'week__body' }, h('div', { class: 'week__track' },
       h('div', { class: 'week__head' },
+        h('div', { class: 'arc' },
+          arcSvg(days.flatMap((d, k) => [...d.items].sort((a, b) => AO[a.status] - AO[b.status]).map((x, i) => ({ t: k / 6, state: x.status, brk: !i }))), all.length ? `Проведено ${done} из ${all.length} ${ofWorkouts(all.length)}` : 'На этой неделе тренировок нет'),
+          h('div', { class: 'arc__in', 'aria-hidden': 'true' }, h('b', { text: done }), h('span', { text: all.length ? `из ${all.length} ${ofWorkouts(all.length)}` : 'тренировок на неделе' }))),
         h('h2', { class: 'week__title', id: 'week-h', 'aria-label': `Неделя ${range}`, text: range }),
-        all.length ? h('p', { class: 'week__num', role: 'img', 'aria-label': `Проведено ${done} из ${all.length} ${ofWorkouts(all.length)}` }, h('b', { text: done }), h('span', { text: `из ${all.length}` })) : null,
         h('ul', { class: 'week__key' },
-          h('li', {}, h('i', { class: 'is-done' }), 'проведено'),
-          lost ? h('li', {}, h('i', { class: 'is-missed' }), `нет записи: ${lost}`) : null,
-          wait ? h('li', {}, h('i', { class: 'is-today' }), `ждут: ${wait}`) : null)),
+          wait ? h('li', {}, h('i', { class: 'is-today' }), `ждём сегодня: ${wait}`) : null,
+          lost ? h('li', {}, h('i', { class: 'is-missed' }), `без записи: ${lost}`) : null)),
       h('div', { class: 'week__days', style: `--max:${Math.max(1, ...days.map((d) => d.items.length))}` }, days.map(dayBtn))),
       h('div', { class: 'dlist' },
         h('h3', { class: 'dlist__h', text: `${sel.iso === now ? 'Сегодня' : upperFirst(dayFull(sel.date))}, ${fmtLong(sel.date)}` }),
@@ -1031,10 +1038,7 @@ function viewHome() {
     pager(shown.length, page, PER, (p) => { S.page = p; render(); })];
 
   return [
-    topBar(
-      iconBtn('Открыть упражнения', 'dumbbell', () => go('#/lib')),
-      refBook(),
-      iconBtn('Выйти из кабинета', 'door', () => logout())),
+    topBar(dock(0), iconBtn('Выйти из кабинета', 'door', () => logout())),
     S.showArchived ? null : weekCard(clients, t),
     h('div', { class: 'section tools' },
       h('div', { class: 'section__title' },
@@ -1506,7 +1510,7 @@ function viewClient(c) {
     h('button', { class: 'back', onclick: () => open(back) }, icon('back'), TABS.find(([id]) => id === back)[1]),
     h('h2', { class: 'h2', text: sub.title })) : null;
   const body = { log: tabLog, program: tabProgram, history: tabHistory, profile: tabProfile, ai: tabChat }[tab](c);
-  const top = topBar(iconBtn('Открыть упражнения', 'dumbbell', () => go('#/lib')), refBook());
+  const top = topBar(dock(0, ' dock--inner'));
   return logging ? [top, head, body] : [top, head, tabs, subHead, body];
 }
 
@@ -1532,10 +1536,11 @@ function journalSummary(c) {
     : since === 1 ? ['Последняя тренировка вчера', 'вчера'] : [`Последняя тренировка ${since} дн. назад`, `${since} дн. назад`];
   return h('section', { class: 'sum', 'aria-label': 'Сводка' },
     h('div', { class: 'sum__top' },
-      h('div', { class: 'sum__main' }, pp.due
-        ? [h('p', { class: 'sum__sub', text: where }), sig('checkCircle', `${pp.done} из ${pp.due} ${ofWorkouts(pp.due)} по плану`, `${pp.done} из ${pp.due}`, 'sum__big')]
-        : h('p', { class: 'sum__title', text: where })),
-      weekBars(pp, ' wk--sum')),
+      h('div', { class: 'arc' },
+        arcSvg(pp.weeks.map((w, i) => ({ t: i / 11, state: w.state, brk: i % 4 === 0, thin: w.unload })), pp.due ? `${where}, ${pp.done} из ${pp.due} ${ofWorkouts(pp.due)} по плану` : where),
+        h('div', { class: 'arc__in', 'aria-hidden': 'true' }, pp.started && !pp.finished ? [h('b', { text: pp.week }), h('span', { text: `неделя из ${WEEKS}` })] : h('b', { class: 'is-text', text: where }))),
+      pp.weeks.some((w) => w.unload) ? h('p', { class: 'arc__key', text: 'Узкие деления: разгрузка' }) : null,
+      pp.due ? sig('checkCircle', `${pp.done} из ${pp.due} ${ofWorkouts(pp.due)} по плану`, `${pp.done} из ${pp.due} ${ofWorkouts(pp.due)}`, 'sum__done') : null),
     h('div', { class: 'sum__foot' },
       h('div', { class: 'sum__sub sum__facts' }, sig('clock', when[0], when[1]), selfLogs(c) ? sig('phone', 'Отмечает сам по ссылке', 'отмечает сам') : null),
       h('button', { type: 'button', class: 'btn sum__btn', 'aria-label': 'Записать тренировку', onclick: () => { S.tab[c.id] = 'log'; render(); } }, icon('plus'), 'Записать')));
@@ -2750,7 +2755,7 @@ function weeksBlock(c, m) {
       const i = (m - 1) * MESO_WEEKS + k;
       const w = i + 1;
       const meta = weekMeta(c, scheme, w);
-      return h('div', { class: 'card', style: `margin-bottom:8px${w === wi.week ? ';box-shadow:inset 0 0 0 2px var(--track)' : ''}` },
+      return h('div', { class: 'card', style: `margin-bottom:8px${w === wi.week ? ';box-shadow:inset 0 0 0 2px var(--ink)' : ''}` },
         h('div', { class: 'row', style: 'margin-bottom:8px' },
           h('b', { text: `Неделя ${w}` }),
           h('span', { class: 'muted small', text: `МЦ${mesoOf(w)}${c.start_date ? `, с ${fmtDay(weekStart(c.start_date, w))}` : ''}` }),
@@ -2879,7 +2884,7 @@ function viewLibrary() {
   const LIB_PER = 50;
   const libPage = Math.min(S.libPage || 1, Math.max(1, Math.ceil(list.length / LIB_PER)));
   return [
-    topBar(h('button', { class: 'btn btn--ghost btn--small', onclick: () => go('#/'), text: 'Клиенты' })),
+    topBar(dock(1)),
     h('div', { class: 'section' }, h('h1', { class: 'h1', text: 'Упражнения' }), h('button', { class: 'btn btn--primary btn--small', text: 'Добавить упражнение', onclick: () => exerciseSheet({ gym: true }) })),
     levels ? null : h('p', { class: 'flow-warn', style: 'margin-bottom:12px', text: 'Чтобы появились уровни и новые упражнения, выполни файл schema.sql в Supabase → SQL Editor ещё раз и обнови страницу.' }),
     h('div', { class: 'grid2', style: 'margin-bottom:16px' },
@@ -3084,11 +3089,12 @@ function refList() {
   ]);
 }
 
-const refBook = () => iconBtn('Открыть справочник', 'book', () => go('#/ref'));
+const dock = (on, cls = '') => h('nav', { class: `dock${cls}`, 'aria-label': 'Разделы' }, [['users', 'Клиенты', '#/'], ['dumbbell', 'Упражнения', '#/lib'], ['book', 'Справочник', '#/ref']]
+  .map(([ic, label, to], i) => h('button', { type: 'button', class: i === on ? 'is-on' : null, 'aria-current': i === on ? (cls ? 'true' : 'page') : null, 'data-tip': cls && matchMedia('(max-width: 767.98px)').matches ? label : null, onclick: () => { if ((location.hash || '#/') === to) return window.scrollTo({ top: 0 }); calm = true; go(to); } }, icon(ic), h('span', { text: label }))));
 
 function viewRef(id) {
   loadRef();
-  const top = topBar(h('button', { class: 'btn btn--ghost btn--small', onclick: () => go('#/'), text: 'Клиенты' }));
+  const top = topBar(dock(2));
   if (!REF.sections) return [top, REF.error
     ? emptyState('Справочник не загрузился', 'Скорее всего, пропала связь. Проверь интернет и повтори.', act('Повторить', () => { REF.error = ''; render(); }, true))
     : [skStatus('Загружаю справочник…'), h('div', { class: 'sk-in', 'aria-hidden': 'true' }, sk('160px', 26, 'margin:8px 0 16px'), sk('100%', 44, 'margin-bottom:16px;border-radius:10px')), skCards(6)]];
