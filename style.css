@@ -1224,3 +1224,97 @@ body:has(> .tour) :is(.top, .demo-bar, .sheet) { view-transition-name: none !imp
 .food dt { font-size: 14px; color: var(--muted); }
 .food dd { margin: 0; font: 500 22px/1.25 var(--font); letter-spacing: -.025em; }
 .food__text { margin: 8px 0 0; white-space: pre-line; }
+
+/* ---------- «Путь» ---------- */
+/* Подсказка «Можно взять рекорд» в карточке упражнения; взятый рекорд зелёный. */
+.chance { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: var(--radius-s); background: var(--blue-soft); font-size: 14px; line-height: 1.4; }
+.chance .ico { color: var(--info); }
+.chance.is-done { background: var(--good-soft); color: var(--good); }
+.chance.is-done .ico { color: inherit; }
+.chance b { font-weight: 600; }
+.ex-card > .chance { margin-top: 12px; }
+
+.path, .path__two { display: grid; gap: 8px; }
+.path__two { grid-template-columns: 1fr 1fr; }
+.path p, .win p { margin: 0; }
+.path .card, .win { display: grid; gap: 4px; align-content: start; }
+.path__wait p { margin: 4px 0 12px; }
+.path__ask { display: grid; gap: 12px; }
+.path__sum { margin: 0 0 8px; font: 500 16px/1.3 var(--font); }
+.path__sum b { display: block; font-size: 44px; font-weight: 500; line-height: 1.05; letter-spacing: -.04em; }
+.path__name { margin: 0; font: 500 16px/1.3 var(--font); }
+.path__now { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; margin: 0; padding-top: 12px; border-top: 1px solid var(--line); }
+.path__now div { display: flex; align-items: center; gap: 6px; }
+.path__now dd { margin: 0; font-weight: 600; }
+.cells { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 4px; }
+.cells i { width: 22px; height: 22px; border-radius: 7px; background: var(--pit); }
+.cells .is-on { background: var(--lav); }
+
+/* Карта недель: пройденные отрезки и кружки красит path.js, от лавандового к мятному */
+.way { display: block; width: 100%; max-width: 440px; height: auto; margin: 8px auto 4px; }
+.way text { font-family: var(--font); text-anchor: middle; }
+.way__line { fill: none; stroke: #e1e4f8; stroke-width: 8; stroke-linecap: round; }
+.way__dot { fill: var(--surface); stroke: #aeb3e6; stroke-width: 2; }
+.way__dot.is-miss { stroke: #d6456a; stroke-dasharray: 4 4; } /* темнее --rose: пунктир должен быть виден на белом */
+.way__dot.is-now { fill: var(--ink); stroke: none; }
+.way__halo { fill: var(--ink); opacity: .12; }
+.way__ico { fill: none; stroke: #fff; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.way__n { font-size: 14px; font-weight: 600; fill: var(--muted); }
+.way__n.is-now { fill: #fff; }
+.way__mark { font-size: 13.5px; font-weight: 500; fill: var(--muted); }
+.way__mark.is-on { font-weight: 600; fill: var(--ink); }
+
+/* Итог тренировки на «Сегодня» */
+.win { position: relative; gap: 12px; margin: 0 0 24px; }
+.win:focus { outline: none; }
+.win > .win__x + * { padding-right: 36px; } /* рядом с крестиком */
+.win > .row + .h2 { margin-top: -4px; }
+.win > a.btn { text-decoration: none; }
+.win__x { position: absolute; top: 4px; right: 4px; color: var(--muted); }
+@media (hover: hover) { /* общей подсказки, как в кабинете, на странице клиента нет */
+  .win__x:is(:hover, :focus-visible)::after { content: attr(aria-label); position: absolute; z-index: 1; top: calc(100% + 4px); right: 0; padding: 8px 12px; border-radius: 8px; background: var(--night); color: var(--surface); font-size: 14px; font-weight: 500; line-height: 1.5; white-space: nowrap; pointer-events: none; }
+}
+.win__ok { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; line-height: 1.4; }
+.win__ok li { display: flex; gap: 8px; }
+.win__ok .ico { margin-top: 3px; color: var(--good); }
+.win > .btn { margin-top: 4px; }
+.grow { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 10px; align-items: center; margin: 0; font-size: 14px; }
+.grow dt { color: var(--muted); }
+.grow dd { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; margin: 0; }
+.grow i { display: block; height: 14px; border-radius: 7px; background: var(--surface-2); }
+.grow i::before { content: ''; display: block; box-sizing: border-box; width: var(--w); height: 100%; border-radius: 7px; background: var(--plan); }
+.grow .is-new::before { background: linear-gradient(90deg, #7fdcb5, var(--mint)); }
+.grow .is-aim::before { background: none; border: 2px dashed #7fc8ac; }
+.grow b { min-width: 58px; font-weight: 600; text-align: right; }
+
+/* Кабинет: цель в «Программе», рекорд в записи тренировки, «Кого похвалить» */
+.prog-goal { display: grid; gap: 8px; margin-bottom: 16px; }
+.prog-goal p { margin: 0; }
+.prog-goal__row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
+.prog-goal__row > * { flex: 1 1 104px; }
+.prog-goal__row > .field:first-child { flex: 2 1 220px; }
+@media (min-width: 768px) { .prog-goal__row > .field:only-child { flex: 0 1 calc((100% - 8px) * 2 / 3); } } /* вровень со схемой */
+.prog-goal__row > .prog-goal__ex { flex: 3 1 240px; min-width: 0; }
+.prog-goal__foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.prog-goal__foot > p { flex: 1 1 280px; }
+@media (max-width: 767.98px) { .prog-goal__foot > .btn { flex: 1 0 100%; } }
+.lrow__rec { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 14px; color: var(--info); }
+.lrow__rec b { font-weight: 600; }
+.lrow__rec.is-done { color: var(--good); }
+@media (max-width: 479px) { /* «Скопировать текст» и «Отправить в WhatsApp» в строку не помещаются */
+  .sheet__foot:has(> a.btn) > .spacer { display: none; }
+  .sheet__foot:has(> a.btn) > .btn { flex: 1 0 100%; }
+  .sheet__foot > a.btn { order: -1; }
+}
+.hud__win { display: flex; align-items: center; gap: 8px; max-width: 280px; margin-top: 4px; font-size: 14px; font-weight: 500; line-height: 1.4; text-align: left; color: var(--good); }
+.hud__win .ico { flex: none; width: 18px; height: 18px; }
+.praise { margin: 0 0 32px; }
+.week + .praise { margin-top: -24px; }
+.praise .btn { flex: none; }
+@media (min-width: 900px) {
+  .week + .praise { margin-top: -16px; }
+  .praise { display: flex; align-items: center; gap: 32px; padding-block: 16px; }
+  .praise .dlist__h { flex: none; margin: 0; }
+  .praise ul { flex: 1; display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 0 32px; }
+  .praise li { border-top: 0; }
+}

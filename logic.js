@@ -129,6 +129,13 @@ export function trainerContact(raw) {
   return /^\+?[\d\s()-]+$/.test(s) && /^\d{10,15}$/.test(s.replace(/\D/g, '')) ? s : null;
 }
 
+// Чат с готовым текстом: Telegram по @имени, иначе WhatsApp. Без номера WhatsApp сам предложит выбрать чат.
+export function chatLink(contact, text) {
+  const s = trainerContact(contact) || '', msg = encodeURIComponent(text);
+  return s.startsWith('@') ? { app: 'Telegram', href: `https://t.me/${encodeURIComponent(s.slice(1))}?text=${msg}` }
+    : { app: 'WhatsApp', href: `https://wa.me/${s.replace(/\D/g, '').replace(/^8(?=\d{10}$)/, '7')}?text=${msg}` };
+}
+
 export function roundHalf(x) { return Math.round(x * 2) / 2; }
 
 // План на неделю: вес на эту неделю мезоцикла и поправка на разгрузку.
@@ -266,13 +273,13 @@ export function setScore(log) {
   return w * (1 + (reps + rir) / 30);
 }
 
-const known = (v) => v !== null && v !== undefined && v !== '';
+export const known = (v) => v !== null && v !== undefined && v !== '';
 // Запас учитываем, только если он записан у всех сравниваемых подходов: пустой значит «неизвестно», а не ноль.
 function scores(points) {
   const withRir = points.every((p) => known(p.rir));
   return points.map((p) => setScore({ weight: p.weight, reps: p.reps, rir: withRir ? p.rir : 0 }));
 }
-const delta = (a, b) => { const [x, y] = scores([a, b]); return (y - x) / x; };
+export const delta = (a, b) => { const [x, y] = scores([a, b]); return (y - x) / x; };
 const bestFirst = (a, b) => ((b.weight > 0) - (a.weight > 0)) || delta(a, b) || (known(b.rir) - known(a.rir));
 
 // Разница меньше полутора процентов — это «без изменений».
@@ -375,6 +382,11 @@ export function clientStatus(client, scheme, logs, today = new Date(), rows = nu
 
 export function shortName(name) {
   return String(name || '').replace(/\s*\(.*?\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
+}
+// 1 упражнение, 2 упражнения, 5 упражнений.
+export function plural(n, one, few, many) {
+  const a = n % 10, b = n % 100;
+  return a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many;
 }
 
 // ---------- Для клиента: неделя и сегодня ----------
@@ -805,18 +817,6 @@ export function nextStep(client, st, { hasProgram, sent }) {
   const urgent = all.filter((a) => a.tone !== 'info' || a.kind === 'note');
   const lines = (urgent.length ? urgent : all).filter((a) => !(main.covers && a === main.from));
   return { ...main, lines };
-}
-
-// Рекорды: подход сильнее всех прежних по этому упражнению. С весом и без веса — разные шкалы.
-export function records(logs) {
-  const best = new Map(), out = new Set();
-  const key = (l) => `${l.name}|${Number(l.weight) > 0}`;
-  for (const day of [...new Set(logs.map((l) => l.date))].sort()) {
-    const mine = logs.filter((l) => l.date === day && setScore(l) !== null);
-    for (const l of mine) { const b = best.get(key(l)); if (b && delta(b, l) > FLAT) out.add(l.id); }
-    for (const l of mine) { const b = best.get(key(l)); if (!b || delta(b, l) > 0) best.set(key(l), l); }
-  }
-  return out;
 }
 
 const MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];

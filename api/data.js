@@ -4,7 +4,7 @@ import { trainerContact } from '../logic.js';
 
 // Какие поля можно менять в каждой таблице.
 const TABLES = {
-  clients: ['name', 'sex', 'age', 'height', 'weight', 'level', 'goal', 'contact', 'notes', 'format', 'equipment', 'archived', 'parq', 'consent_date', 'med_clearance', 'fms', 'manual_flags', 'scheme_id', 'start_date', 'meso', 'weeks', 'places', 'unload_factor', 'unload_minus_sets', 'nutrition'],
+  clients: ['name', 'sex', 'age', 'height', 'weight', 'level', 'goal', 'contact', 'notes', 'format', 'equipment', 'archived', 'parq', 'consent_date', 'med_clearance', 'fms', 'manual_flags', 'scheme_id', 'start_date', 'meso', 'weeks', 'places', 'unload_factor', 'unload_minus_sets', 'nutrition', 'target'],
   plan_rows: ['client_id', 'meso', 'workout', 'block', 'ord', 'exercise_id', 'name', 'sets', 'reps', 'tempo', 'rest', 'loads', 'note'],
   logs: ['client_id', 'plan_row_id', 'name', 'week', 'workout', 'date', 'weight', 'reps', 'rir', 'pain', 'comment'],
   measurements: ['client_id', 'date', 'weight', 'waist', 'hips', 'chest'],

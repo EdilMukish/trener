@@ -126,6 +126,8 @@ alter table public.clients add column if not exists med_clearance date;
 alter table public.exercises add column if not exists level int check (level between 1 and 3);
 -- Рекомендации по питанию: калории, БЖУ, вода и текст. Клиент видит их по своей ссылке.
 alter table public.clients add column if not exists nutrition jsonb not null default '{}';
+-- Цель на 12 недель: клиент видит её во вкладке «Путь». Помнит номер цикла, поэтому в новом цикле ставится новая.
+alter table public.clients add column if not exists target jsonb not null default '{}';
 -- Настройки тренера, одна строка: контакт для кнопки «Написать тренеру» у клиента.
 create table if not exists public.settings (
   id      int primary key default 1 check (id = 1),

@@ -1,8 +1,12 @@
-// Страница клиента: неделя и тренировка на сегодня. Только чтение.
+// Страница клиента: тренировка на сегодня, неделя, путь к цели и питание.
 import {
   WEEKS, isoDate, fmtDay, toDate, weekInfo, mesoOf, wimOf, mesoInfo, weekMeta, planFor, fmtWeight,
-  weekPlan, trainingDays, nextWorkout, addDays, rowsFor, workoutsWithRows, dayName, weekday, placeOf, targetReps, weightHint, isPlaceholder, inCycle, repsUnit, FOOD_NUMBERS, hasFood,
+  weekPlan, trainingDays, nextWorkout, addDays, rowsFor, workoutsWithRows, dayName, weekday, placeOf, targetReps, weightHint, isPlaceholder, inCycle, repsUnit, FOOD_NUMBERS, hasFood, shortName, plural, chatLink,
 } from './logic.js';
+import {
+  pathWeeks, streakOf, streakText, pauseText, goalOf, goalValue, goalTitle, goalState, goalMarks, fmtGoal, fmtSet, unitOf, lower, cycleRecords, recordNote, dayResult, pathSvg, pathLabel,
+} from './path.js';
+import { icon } from './icons.js';
 import { demoShare } from './demo.js';
 import { runTour } from './tour.js';
 import { smooth } from './motion.js';
@@ -12,8 +16,8 @@ document.addEventListener('touchstart', () => {}, { passive: true });
 
 const root = document.getElementById('cl');
 const token = (location.pathname.match(/^\/c\/([A-Za-z0-9_-]+)/) || [])[1] || new URLSearchParams(location.search).get('k') || '';
-// date — за какой день клиент отмечает тренировку; null значит сегодня.
-const S = { tab: 'today', pick: null, date: null, data: null, drafts: {}, planWeight: {}, saving: false };
+// date — за какой день клиент отмечает тренировку; null значит сегодня. win — что сейчас записали целиком: { day, note }.
+const S = { tab: 'today', pick: null, date: null, data: null, drafts: {}, planWeight: {}, saving: false, win: null };
 
 function h(tag, props, ...kids) {
   const el = document.createElement(tag);
@@ -101,6 +105,7 @@ const logDay = () => (S.date && S.date >= isoDate(addDays(new Date(), -6)) ? S.d
 function setDay(value) {
   S.date = value;
   S.pick = null;
+  S.win = null;
   S.drafts = {};
   S.restored = null;
 }
@@ -169,7 +174,7 @@ function startIntro() {
   const end = () => { touring = false; try { localStorage.setItem(INTRO_KEY, '1'); } catch {} window.scrollTo(0, 0); };
   const q = (s) => () => root.querySelector(s);
   runTour([
-    { next: true, text: 'Здесь тренировка на сегодня, а рядом план на всю неделю.', find: q('.tabs') },
+    { next: true, text: 'Здесь тренировка на сегодня, план на неделю и ваш путь к цели.', find: q('.tabs') },
     ...(root.querySelector('.lrow__inputs') ? [
       { next: true, text: 'После упражнения впишите лучший подход. «Запас» — сколько повторов вы ещё смогли бы сделать.', find: q('.lrow__inputs') },
       { next: true, text: 'В конце сохраните тренировку, и тренер увидит результат.', find: q('.sticky-save .btn') },
@@ -178,6 +183,11 @@ function startIntro() {
     ]),
   ], { onDone: end, onExit: end, exitText: 'Пропустить' });
 }
+
+const setTab = (id) => { S.tab = id; if (id === 'today' && !unsent()) S.pick = null; render(true); };
+const focusTab = () => root.querySelector('.tab.is-active').focus({ preventScroll: true }); // нажатая кнопка исчезла вместе с карточкой
+// Кнопка в карточке ведёт на другую вкладку: открываем её сверху, фокус на самой вкладке.
+const goTab = (id) => smooth(() => { setTab(id); window.scrollTo(0, 0); focusTab(); });
 
 // now: без перехода и сразу: по нажатию на вкладку или когда следом нужен новый экран.
 function render(now = false) {
@@ -189,12 +199,14 @@ function paint() {
   const now = new Date();
   const wi = weekInfo(c.start_date, now);
   const tabs = tabKeys(h('nav', { class: 'tabs', role: 'tablist', 'aria-label': 'Программа' },
-    [['today', 'Сегодня'], ['week', 'Неделя'], ...(hasFood(c.nutrition) ? [['food', 'Питание']] : [])].map(([id, t]) => h('button', { class: `tab${S.tab === id ? ' is-active' : ''}`, role: 'tab', text: t, onclick: () => { S.tab = id; if (id === 'today' && !unsent()) S.pick = null; render(true); } }))));
+    [['today', 'Сегодня'], ['week', 'Неделя'], ...(c.start_date && rows.length ? [['path', 'Путь']] : []), ...(hasFood(c.nutrition) ? [['food', 'Питание']] : [])]
+      .map(([id, t]) => h('button', { class: `tab${S.tab === id ? ' is-active' : ''}`, role: 'tab', text: t, onclick: () => setTab(id) }))));
   const fk = focusKey(root);
 
   let body;
   if (S.tab === 'food' && hasFood(c.nutrition)) body = viewFood(c.nutrition); // питание видно и до старта программы
   else if (!c.start_date || !rows.length) body = h('div', { class: 'empty', text: 'Тренер ещё готовит вашу программу. Загляните позже.' });
+  else if (S.tab === 'path') body = viewPath(c, scheme, rows, now); // и до старта, и после двенадцатой недели
   else if (!wi.started) body = h('div', { class: 'empty', text: `Программа начнётся ${fmtDay(c.start_date)}.` });
   else if (wi.finished) body = h('div', { class: 'empty', text: 'Вы прошли все 12 недель. Следующий план пришлёт тренер.' });
   else body = S.tab === 'today' ? viewToday(c, scheme, rows, now) : viewWeek(c, scheme, rows, now);
@@ -214,17 +226,14 @@ function paint() {
 // Названия тренировок без кодов «T1»: клиент их не знает.
 const woName = (w) => `Тренировка\u00a0${String(w).replace(/^T/, '')}`; // неразрывный: номер не остаётся один на строке
 
-// Ссылка тренеру с готовым текстом: Telegram по @имени, иначе WhatsApp.
-function trainerLink(text) {
-  const contact = String(S.data.trainer || '').trim();
-  const msg = encodeURIComponent(text);
-  const tg = contact.startsWith('@');
-  const href = tg ? `https://t.me/${encodeURIComponent(contact.slice(1))}?text=${msg}` : `https://wa.me/${contact.replace(/\D/g, '').replace(/^8(?=\d{10}$)/, '7')}?text=${msg}`;
-  return h('a', { class: 'btn btn--small ask', href, target: '_blank', rel: 'noopener', text: 'Написать тренеру', 'aria-label': `Написать тренеру в ${tg ? 'Telegram' : 'WhatsApp'}` });
+// Ссылка тренеру с готовым текстом.
+function trainerLink(text, cls = 'btn btn--small ask') {
+  const { app, href } = chatLink(S.data.trainer, text);
+  return h('a', { class: cls, href, target: '_blank', rel: 'noopener', text: 'Написать тренеру', 'aria-label': `Написать тренеру в ${app}` });
 }
 
 // Поля для своей записи результатов (дома и на площадке).
-function logFields(r, p, logWeek, c, scheme) {
+function logFields(r, p, logWeek, c, scheme, record) {
   const day = logDay();
   const saved = (S.data.logs || []).find((l) => l.plan_row_id === r.id && l.date === day);
   const prev = (S.data.logs || []).filter((l) => l.name === r.name && l.date < day).sort((a, b) => b.date.localeCompare(a.date))[0];
@@ -249,6 +258,7 @@ function logFields(r, p, logWeek, c, scheme) {
   upd();
   return h('div', { style: 'margin-top:12px;display:grid;gap:8px' },
     prev ? h('div', { class: 'small muted num', text: `Прошлый раз ${fmtDay(prev.date)}: ${fmtWeight(prev.weight)} × ${prev.reps ?? '—'}, запас ${prev.rir ?? '—'}` }) : null,
+    record,
     missing,
     h('div', { class: 'small muted', text: 'Лучший подход' }),
     h('div', { class: 'lrow__inputs' }, box('weight', 'Вес, кг', p.weight ?? ''), box('reps', repsUnit(p.reps), targetReps(p.reps) ?? ''), box('rir', 'Запас'), box('pain', 'Боль 0–10')),
@@ -330,7 +340,7 @@ async function saveLogs(list, logWeek, btn) {
       delete S.drafts[d.plan_row_id];
     }
     cKeep();
-    return redraw(`${savedNote(list, day)} В демо результаты не уходят тренеру.`);
+    return afterSave(list, day, 'В демо результаты не уходят тренеру.');
   }
   const label = btn.textContent;
   btn.setAttribute('aria-busy', 'true');
@@ -358,14 +368,17 @@ async function saveLogs(list, logWeek, btn) {
     btn.removeAttribute('aria-busy'); btn.disabled = false; btn.classList.remove('is-loading');
     btn.textContent = label;
   }
-  if (done) redraw(`${savedNote(list, day)} Тренер увидит результаты.`);
+  if (done) afterSave(list, day, 'Тренер увидит результаты.');
 }
 
-// «Сохранено 1 из 4»: неполная запись не должна выглядеть полной.
-function savedNote(list, day) {
+// Неполная запись не должна выглядеть полной: остаёмся в форме, пустые отмечены, у кнопки «Сохранено 1 из 4».
+// Записано всё: открываем верх страницы, там карточка с итогом тренировки.
+function afterSave(list, day, note) {
   const ids = new Set(list.filter((r) => !(S.data.logs || []).some((l) => l.plan_row_id === r.id && l.date === day)).map((r) => r.id));
   S.missing = ids.size ? { day, ids } : null;
-  return ids.size ? `Сохранено ${list.length - ids.size} из ${list.length}.` : 'Тренировка записана целиком.';
+  if (ids.size) return redraw(`Сохранено ${list.length - ids.size} из ${list.length}. ${note}`);
+  S.win = { day, note };
+  smooth(() => { render(true); window.scrollTo(0, 0); root.querySelector('.win')?.focus({ preventScroll: true }); });
 }
 
 function flash(btn, text, ok = false) {
@@ -384,6 +397,7 @@ function techButtons(name) {
 
 function exerciseCard(r, week, c, scheme, logWeek) {
   const p = planFor(r, week, c, scheme);
+  const record = recordLine(r, week, c, scheme);
   return h('div', { class: 'ex-card' },
     r.block ? h('div', { class: 'ex-card__block', text: r.block }) : null,
     h('div', { class: 'ex-card__name', text: r.name }),
@@ -395,7 +409,7 @@ function exerciseCard(r, week, c, scheme, logWeek) {
     r.note ? h('div', { class: 'ex-card__note', text: r.note }) : null,
     r.video && /^https?:\/\//.test(r.video) ? h('div', { style: 'margin-top:8px' }, h('a', { href: r.video, target: '_blank', rel: 'noopener noreferrer', text: 'Смотреть видео техники' })) : null,
     techButtons(r.name),
-    logWeek ? logFields(r, p, logWeek, c, scheme) : null);
+    logWeek ? logFields(r, p, logWeek, c, scheme, record) : record);
 }
 
 function wuList(items) {
@@ -423,8 +437,10 @@ function viewToday(c, scheme, rows, now) {
   const logWeek = past ? week : tp.wi.week;
   const meso = mesoOf(week);
   const wos = workoutsWithRows(rows, meso);
+  const win = winCard(c, rows, now);
   // Нового блока ещё нет, а за прошлые дни прошлой недели отметить всё равно можно.
-  if (!wos.length) return h('div', {}, c.self_log ? dateField(c, now) : null, preparing());
+  if (!wos.length) return h('div', {}, win, c.self_log ? dateField(c, now) : null, preparing());
+  const streak = streakOf(pathWeeks(c, scheme, rows, curLogs(), now));
   const queued = past ? nextWorkout(rows, curLogs(), meso, day) : tp.item?.workout;
   let workout = S.pick || queued || nextWorkout(rows, curLogs(), meso);
   if (!wos.includes(workout)) workout = wos[0];
@@ -441,7 +457,9 @@ function viewToday(c, scheme, rows, now) {
   else head = woName(workout);
 
   return h('div', {},
+    win,
     h('h2', { class: 'h2', style: 'margin:8px 0 8px;text-transform:none', text: head }),
+    streak.paused ? h('p', { class: 'note-box', text: `Серия ждёт вас. ${pauseText(streak)}` }) : null,
     c.self_log && wos.length > 1 ? otherWorkout(wos, workout) : null,
     h('div', { class: 'row', style: 'margin-bottom:8px' },
       chip(placeOf(c, meso, workout)),
@@ -461,6 +479,125 @@ function viewToday(c, scheme, rows, now) {
       h('div', { class: 'flash' }),
       h('button', { class: 'btn btn--primary', text: past ? `Сохранить за ${fmtDay(day)}` : 'Сохранить тренировку', onclick: (e) => saveLogs(list, logWeek, e.currentTarget) })) : null,
     prep.cooldown?.length ? h('div', {}, h('h3', { class: 'h2', style: 'margin:24px 0 4px', text: 'Заминка' }), wuList(prep.cooldown)) : null);
+}
+
+// ---------- «Путь» ----------
+// Всё, по чему считаются цель, недели и рекорды. old — лучшие прежние подходы: с ними сравниваем новые.
+const pathCtx = () => ({
+  client: S.data.client, scheme: S.data.scheme, rows: S.data.rows.filter((r) => !isPlaceholder(r)),
+  logs: S.data.logs || [], old: S.data.past || [], points: S.data.points || [],
+});
+
+// У упражнения: какой подход станет рекордом. Уже записано: взят рекорд или нет.
+function recordLine(r, week, c, scheme) {
+  const { logs, old } = pathCtx(), day = logDay();
+  const n = recordNote(r, week, c, scheme, logs.find((l) => l.plan_row_id === r.id && l.date === day),
+    [...old, ...logs.filter((l) => l.date < day || (l.date === day && l.plan_row_id !== r.id))]);
+  return n ? h('div', { class: `chance num${n.done ? ' is-done' : ''}` }, icon('trophy'), h('span', {}, `${n.label} `, h('b', { text: n.set }))) : null;
+}
+
+// Итог тренировки. Клиент записал всё сам: стоит весь этот день. Записал тренер: ждёт первого захода клиента
+// и только если есть что отметить. Показанный однажды назавтра не возвращается.
+const WIN_KEY = `trainee.win.${token}`;
+let winSeen = null; // { day, on, off }: итог какого дня, когда показан, скрыт ли
+function winCard(c, rows, now) {
+  const today = isoDate(now), own = curLogs();
+  const day = S.win?.day || own.reduce((m, l) => (l.date > m && l.date <= today ? l.date : m), '');
+  if (!day || day < isoDate(addDays(now, -6))) return null;
+  try { winSeen ||= JSON.parse(localStorage.getItem(WIN_KEY) || 'null'); } catch {}
+  const seen = winSeen?.day === day && !S.win ? winSeen : null;
+  if (seen && (seen.off || seen.on !== today)) return null;
+  const r = dayResult({ ...pathCtx(), day });
+  if (!r) return null;
+  if (!S.win) {
+    const did = own.filter((l) => l.date === day);
+    const whole = [...new Set(did.map((l) => l.workout))].some((w) => rowsFor(rows, mesoOf(did[0].week), w).every((x) => did.some((l) => l.plan_row_id === x.id)));
+    if (c.self_log && day === today ? !whole : r.kind === 'done') return null;
+  }
+  const mark = (off) => { winSeen = { day, on: today, off }; try { localStorage.setItem(WIN_KEY, JSON.stringify(winSeen)); } catch {} };
+  mark(false);
+
+  const { goal, state, streak, week, recs: [rec, ...more] } = r;
+  const name = (x) => `${shortName(x.name)} ${fmtSet(x.log, unitOf(rows, x.log))}`;
+  const kept = `Серия продолжается: ${streak.n === 1 ? 'засчитана' : 'засчитано'} ${streak.n}\u00a0${plural(streak.n, 'неделя', 'недели', 'недель')}.`;
+  const [tag, title] = r.kind === 'goal' ? ['Цель достигнута', goalTitle(goal)]
+    : r.kind === 'record' ? ['Новый рекорд', name(rec)]
+    : r.kind === 'back' ? ['Серия вернулась', 'С возвращением!']
+    : r.kind === 'week' ? (streak.n > 1 ? ['Неделя засчитана', `${streak.n}\u00a0${streakText(streak)}`] : ['Серия началась', 'Первая неделя засчитана'])
+    : [null, 'Тренировка записана'];
+  // К цели по весу и талии ведут замеры, поэтому после тренировки о них молчим.
+  const closer = state && !state.reached && state.left !== null && (goal.kind === 'visits' || own.some((l) => l.date === day && l.name === goal.name));
+  const ok = [
+    S.win ? (r.kind === 'done' ? S.win.note : `Тренировка записана. ${S.win.note}`) : null,
+    ...(r.pain ? [] : more.slice(0, 3).map((x) => `Ещё рекорд: ${lower(name(x))}`)),
+    r.back && r.kind !== 'back' && !r.closed ? kept : null,
+    r.closed && r.kind !== 'week' ? `Неделя засчитана, ${streak.n === 1 ? 'серия началась' : streak.solid ? `${streak.n} подряд` : `в серии ${streak.n}`}` : null,
+    closer ? `До цели осталось ${fmtGoal(goal, state.left)}` : null,
+  ].filter(Boolean);
+  const left = week && !week.ok ? week.need - week.fact : 0;
+  return h('section', { class: 'card win', tabindex: '-1', 'aria-labelledby': 'win-h' },
+    h('button', { type: 'button', class: 'icon win__x', 'aria-label': 'Скрыть итог тренировки', onclick: () => { S.win = null; mark(true); smooth(() => { render(true); focusTab(); }); } }, icon('x')),
+    tag || day !== today ? h('div', { class: 'row' }, tag ? chip(tag, 'good') : null, day === today ? null : h('span', { class: 'small muted', text: `Тренировка ${fmtDay(day)}` })) : null,
+    h('h2', { class: 'h2', id: 'win-h', text: title }),
+    r.kind === 'back' ? h('p', { text: kept }) : null,
+    rec && !r.pain ? growth(rec, goal, unitOf(rows, rec.log)) : null,
+    ok.length ? h('ul', { class: 'win__ok' }, ok.map((t) => h('li', {}, icon('check'), t))) : null,
+    left > 0 ? h('p', { class: 'small muted', text: `Ещё ${left}\u00a0${plural(left, 'тренировка', 'тренировки', 'тренировок')}, и неделя засчитана.` }) : null,
+    // Болело: сейчас важнее тренер, а не серия и рекорды.
+    r.pain ? [h('p', { class: 'hint hint--bad', text: 'Боль была 4 или выше. Напишите тренеру до следующей тренировки.' }), trainerLink('Здравствуйте! На тренировке была боль.', 'btn btn--primary')]
+      : h('button', { class: 'btn btn--primary', text: 'Показать путь', onclick: () => goTab('path') }));
+}
+
+// Рост полосами: было, стало и цель, если она в этом же упражнении. Меряем тем, что прибавилось: весом или повторами.
+function growth({ log, was }, goal, unit) {
+  const key = Number(log.weight) > Number(was.weight) ? 'weight' : 'reps';
+  const same = goal?.kind === 'lift' && goal.name === log.name && (key === 'weight') === (Number(goal.value) > 0);
+  const bars = [['Было', was[key]], ['Стало', log[key], 'is-new'], ...(same ? [['Цель', goalValue(goal), 'is-aim']] : [])];
+  const max = Math.max(...bars.map(([, v]) => Number(v)));
+  return h('dl', { class: 'grow num' }, bars.map(([t, v, cls]) => [h('dt', { text: t }),
+    h('dd', {}, h('i', { class: cls, style: `--w:${(Number(v) / max) * 100}%` }), h('b', { text: key === 'weight' ? fmtWeight(v) : fmtSet({ reps: v }, unit) }))]));
+}
+
+// Цель, карта недель, серия и рекорды. Здесь только смотрят, записывают на «Сегодня».
+function viewPath(c, scheme, rows, now) {
+  const ctx = pathCtx(), own = curLogs();
+  const wi = weekInfo(c.start_date, now), weeks = pathWeeks(c, scheme, rows, own, now), streak = streakOf(weeks);
+  const goal = goalOf(c), st = goal && goalState(c, goal, own, ctx.points);
+  const marks = goal ? goalMarks(goal, st, wi.week) : {};
+  const recs = cycleRecords(ctx), last = recs[recs.length - 1];
+  const cur = weeks.find((w) => w.state === 'now');
+
+  const fact = (name, v) => h('div', {}, h('dt', { text: name }), h('dd', { text: goal.kind === 'visits' ? v : fmtGoal(goal, v) })); // «30 тренировок» уже в заголовке
+  const measured = goal && (goal.kind === 'weight' || goal.kind === 'waist') ? ctx.points[ctx.points.length - 1] : null;
+  // Результата пока нет: говорим, откуда он возьмётся.
+  const wait = !st || st.now !== null ? null : goal.kind !== 'lift' ? 'Результат появится, когда тренер запишет замер.'
+    : Number(goal.value) > 0 ? `Результат появится после подхода на ${fmtSet({ reps: goal.reps }, goal.unit)} и больше.` : 'Результат появится после первой тренировки с этим упражнением.';
+  const gap = streak.missed > 1 ? `${streak.missed} ${plural(streak.missed, 'неделя', 'недели', 'недель')} ${plural(streak.missed, 'выпала', 'выпали', 'выпало')}` : 'Прошлая неделя выпала';
+
+  return h('div', { class: 'path' },
+    streak.paused ? h('section', { class: 'card path__wait' }, h('h2', { class: 'h2', text: 'Серия ждёт вас' }), h('p', { text: `${gap}, так бывает. ${pauseText(streak)}` }),
+      h('button', { class: 'btn btn--primary', text: 'Открыть тренировку', onclick: () => goTab('today') })) : null,
+    h('section', { class: 'card' },
+      h('p', { class: 'small muted', text: 'Цель на 12 недель' }),
+      h('h2', { class: 'h2', text: goal ? goalTitle(goal) : 'Пока не выбрана' }),
+      pathSvg(weeks, marks, pathLabel(weeks, marks, streak)),
+      !goal ? h('div', { class: 'path__ask' }, h('p', { text: 'Договоритесь о цели с тренером, и она появится на карте.' }), trainerLink('Здравствуйте! Хочу поставить цель на 12 недель.')) : null,
+      st && st.now !== null ? h('dl', { class: 'path__now num' }, fact(wi.finished ? 'Итог' : 'Сейчас', st.now),
+        st.reached ? h('div', {}, h('dt', { class: 'sr-only', text: 'Состояние' }), h('dd', {}, chip('Цель достигнута', 'good'))) : fact(wi.finished ? 'До цели' : 'Осталось', st.left)) : null,
+      measured ? h('p', { class: 'small muted', text: measured.date ? `Замер ${fmtDay(measured.date)}` : 'Вес из анкеты' }) : null,
+      wait ? h('p', { class: 'small muted', text: wait }) : null,
+      wi.started ? null : h('p', { class: 'small muted', text: `Программа начнётся ${fmtDay(c.start_date)}.` })),
+    wi.started ? h('div', { class: 'path__two' },
+      h('section', { class: 'card' },
+        streak.n || !cur ? h('h3', { class: 'path__sum' }, h('b', { class: 'num', text: streak.n }), ` ${cur ? streakText(streak) : `${plural(streak.n, 'неделя', 'недели', 'недель')} из ${WEEKS}`}`)
+          : [h('h3', { class: 'path__name', text: 'Серия недель' }), h('p', { class: 'small muted', text: 'Неделя засчитана, когда сделана хотя бы половина тренировок.' })],
+        cur?.plan ? [h('p', { class: 'small muted', text: 'На этой неделе' }),
+          h('div', { class: 'cells', role: 'img', 'aria-label': `Сделано тренировок: ${cur.fact} из ${cur.plan}` }, Array.from({ length: cur.plan }, (_, i) => h('i', { class: i < cur.fact ? 'is-on' : null }))),
+          h('p', { class: 'small muted', text: cur.ok ? 'Неделя засчитана' : `Ещё ${cur.need - cur.fact}, и неделя засчитана` })] : null),
+      h('section', { class: 'card' },
+        last ? [h('h3', { class: 'path__sum' }, h('b', { class: 'num', text: recs.length }), ` ${plural(recs.length, 'рекорд', 'рекорда', 'рекордов')}`),
+          h('p', { class: 'small muted', text: `Последний: ${lower(shortName(last.name))} ${fmtSet(last.log, unitOf(rows, last.log))}` })]
+          : [h('h3', { class: 'path__name', text: 'Рекорды' }), h('p', { class: 'small muted', text: 'Рекорд появится, когда сделаете в упражнении больше, чем раньше.' })])) : null);
 }
 
 // Норма и советы, которые вписал тренер. Вкладка есть, только когда он что-то вписал.

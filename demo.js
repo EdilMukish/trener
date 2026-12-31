@@ -4,6 +4,7 @@
 import { isoDate, weekSchedule, rowsFor, mesoOf, activeFlags } from './logic.js';
 import { allPrep } from './prep.js';
 import { libraryRow } from './library.js';
+import { goalPoints } from './path.js';
 
 let demoSeq = 0;
 const demoId = (p) => `${p}-${(++demoSeq).toString(36)}-demo`;
@@ -56,7 +57,7 @@ function demoProgram(client, exercises, kind, place) {
         rows.push({
           id: demoId('r'), client_id: client.id, meso, workout, block: `${String.fromCharCode(65 + Math.floor(k / 2))}${(k % 2) + 1}`, ord: k,
           exercise_id: ex.id, name: ex.name, sets, reps, tempo: '3-1-1', rest: '90 с',
-          loads: loads.map((x) => (x === null ? null : x + (meso - 1) * 5)), note: null,
+          loads: loads.map((x) => (x === null ? null : x + (meso - 1) * (kind === 'gym' ? 10 : 5))), note: null,
         });
       }
     });
@@ -75,11 +76,11 @@ function demoHistory(c, scheme, rows, weeksDone, opts = {}) {
       for (const r of rowsFor(rows, mesoOf(w), s.workout)) {
         const base = r.loads[0];
         const fall = opts.regress && r.name === opts.regress && w >= weeksDone - 1;
-        const weight = base === null ? null : base + (fall ? 0 : Math.min(w - 1, 3) * 2.5);
-        const reps = fall ? 6 - (w - (weeksDone - 2)) : 10 + (w % 2);
+        const weight = base === null ? null : w > 4 ? r.loads[(w - 1) % 4] : base + (fall ? 0 : Math.min(w - 1, 3) * 2.5);
+        const reps = fall ? 6 - (w - (weeksDone - 2)) : r.reps.endsWith('с') ? 28 + w * 2 : 10 + (w % 2); // планка в секундах
         logs.push({
           id: demoId('l'), created_at: s.date.toISOString(), client_id: c.id, plan_row_id: r.id, name: r.name, week: w, workout: s.workout,
-          date: isoDate(s.date), weight, reps, rir: fall ? 0 : 2, pain: opts.pain && r.name === opts.pain && w === weeksDone ? 5 : 0,
+          date: isoDate(s.date), weight, reps, rir: fall ? 0 : base === null ? 3 : 2, pain: opts.pain && r.name === opts.pain && w === weeksDone ? 5 : 0,
           comment: fall && w === weeksDone ? 'Тяжело пошло, не выспался' : null, by_client: c.format !== 'gym',
         });
       }
@@ -91,7 +92,7 @@ function demoHistory(c, scheme, rows, weeksDone, opts = {}) {
 export async function demoData() {
   const { exercises, schemes, warmups } = await demoSeeds();
   const scheme = schemes[0];
-  const base = { cycle: 1, nutrition: {}, sex: null, age: null, height: null, weight: null, level: 'Новичок', contact: null, notes: null, archived: false, parq: [], consent_date: null, med_clearance: null, fms: {}, manual_flags: [], meso: [], weeks: [], places: {}, unload_factor: 0.9, unload_minus_sets: 1, equipment: null, share_token: null };
+  const base = { cycle: 1, nutrition: {}, target: {}, sex: null, age: null, height: null, weight: null, level: 'Новичок', contact: null, notes: null, archived: false, parq: [], consent_date: null, med_clearance: null, fms: {}, manual_flags: [], meso: [], weeks: [], places: {}, unload_factor: 0.9, unload_minus_sets: 1, equipment: null, share_token: null };
   const clients = [
     { ...base, id: demoId('c'), name: 'Айгерим Сапарова', age: 29, sex: 'Ж', level: 'Средний', goal: 'Сила и осанка', format: 'gym', scheme_id: scheme.id, start_date: isoDate(demoMonday(4)), share_token: 'demo' },
     { ...base, id: demoId('c'), name: 'Данияр Ахметов', age: 34, sex: 'М', goal: 'Минус 6 кг к лету', format: 'home', height: 178, weight: 89, nutrition: { goal: 'loss', activity: '1.375', kcal: 2150, protein: 161, fat: 72, carbs: 215, water: 2.7, text: 'Половина тарелки: овощи и зелень.\nБелок в каждом приёме пищи.\nУчитывайте перекусы и напитки.' }, equipment: 'Гантели 2×12 кг, резинки', scheme_id: scheme.id, start_date: isoDate(demoMonday(3)), fms: { 4: { l: 1, r: 2, pain: true } } },
@@ -102,8 +103,12 @@ export async function demoData() {
   const rowsA = demoProgram(a, exercises, 'gym', 'Зал');
   const rowsD = demoProgram(d, exercises, 'home', 'Дом');
   const rowsM = demoProgram(m, exercises, 'home', 'Дом');
+  a.target = { cycle: 1, kind: 'lift', name: rowsA[0].name, value: 60, reps: 8, unit: 'Повторы' };
+  d.target = { cycle: 1, kind: 'weight', value: 86 };
+  const logsA = demoHistory(a, scheme, rowsA, 5);
+  logsA.filter((l) => l.name === a.target.name).pop().weight += 2.5; // на последней тренировке взят рекорд
   const logs = [
-    ...demoHistory(a, scheme, rowsA, 5),
+    ...logsA,
     ...demoHistory(d, scheme, rowsD, 4, { regress: rowsD[0].name, pain: rowsD[6].name }),
     ...demoHistory(m, scheme, rowsM, 3, { skipAfter: plusDays(new Date(), -12) }),
   ];
@@ -155,7 +160,7 @@ export function demoApi(getData) {
   };
 }
 
-// Страница клиента в демо: Данияр, тренируется дома и отмечает сам.
+// Страница клиента в демо: Данияр, тренируется дома и отмечает сам. Сегодняшней записи нет: её можно сделать самому.
 export async function demoShare() {
   const all = await demoData();
   const c = all.clients[1];
@@ -166,6 +171,8 @@ export async function demoShare() {
     scheme: { meso: scheme.meso, unload_weeks: scheme.unload_weeks },
     rows: all.plan_rows.filter((r) => r.client_id === c.id).map(({ exercise_id, ...r }) => ({ ...r, video: null })),
     prep: allPrep(c, all.plan_rows.filter((r) => r.client_id === c.id), activeFlags(c), (r) => all.exercises.find((e) => e.id === r.exercise_id)),
-    logs: all.logs.filter((l) => l.client_id === c.id),
+    logs: all.logs.filter((l) => l.client_id === c.id && l.date < isoDate(new Date())),
+    past: [],
+    points: goalPoints(c.target, all.measurements.filter((m) => m.client_id === c.id), c.weight),
   };
 }
