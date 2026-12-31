@@ -78,7 +78,7 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 input, textarea { caret-color: var(--blue); }
 :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 6px; }
 .input:focus-visible, .select:focus-visible, .textarea:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
-main:focus, .sheet__box:focus { outline: none; } /* контейнеры получают фокус только для перехода, кольцо не нужно */
+main:focus, .sheet__box:focus, .win:focus, .prog-goal:focus { outline: none; } /* контейнеры получают фокус только для перехода, кольцо не нужно */
 .skip { position: absolute; left: 12px; top: -60px; z-index: 100; padding: 12px 16px; border-radius: var(--radius-s); background: var(--night); color: var(--surface); font-weight: 600; text-decoration: none; }
 .skip:focus { top: 12px; }
 .muted { color: var(--muted); }
@@ -1227,7 +1227,7 @@ body:has(> .tour) :is(.top, .demo-bar, .sheet) { view-transition-name: none !imp
 
 /* ---------- «Путь» ---------- */
 /* Подсказка «Можно взять рекорд» в карточке упражнения; взятый рекорд зелёный. */
-.chance { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: var(--radius-s); background: var(--blue-soft); font-size: 14px; line-height: 1.4; }
+.chance { display: flex; align-items: center; gap: 8px; padding: 12px; border-radius: var(--radius-s); background: var(--blue-soft); font-size: 14px; line-height: 1.4; }
 .chance .ico { color: var(--info); }
 .chance.is-done { background: var(--good-soft); color: var(--good); }
 .chance.is-done .ico { color: inherit; }
@@ -1244,9 +1244,9 @@ body:has(> .tour) :is(.top, .demo-bar, .sheet) { view-transition-name: none !imp
 .path__sum b { display: block; font-size: 44px; font-weight: 500; line-height: 1.05; letter-spacing: -.04em; }
 .path__name { margin: 0; font: 500 16px/1.3 var(--font); }
 .path__now { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; margin: 0; padding-top: 12px; border-top: 1px solid var(--line); }
-.path__now div { display: flex; align-items: center; gap: 6px; }
+.path__now div { display: flex; align-items: center; gap: 8px; }
 .path__now dd { margin: 0; font-weight: 600; }
-.cells { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 4px; }
+.cells { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
 .cells i { width: 22px; height: 22px; border-radius: 7px; background: var(--pit); }
 .cells .is-on { background: var(--lav); }
 
@@ -1266,21 +1266,21 @@ body:has(> .tour) :is(.top, .demo-bar, .sheet) { view-transition-name: none !imp
 
 /* Итог тренировки на «Сегодня» */
 .win { position: relative; gap: 12px; margin: 0 0 24px; }
-.win:focus { outline: none; }
 .win > .win__x + * { padding-right: 36px; } /* рядом с крестиком */
 .win > .row + .h2 { margin-top: -4px; }
 .win > a.btn { text-decoration: none; }
 .win__x { position: absolute; top: 4px; right: 4px; color: var(--muted); }
-@media (hover: hover) { /* общей подсказки, как в кабинете, на странице клиента нет */
-  .win__x:is(:hover, :focus-visible)::after { content: attr(aria-label); position: absolute; z-index: 1; top: calc(100% + 4px); right: 0; padding: 8px 12px; border-radius: 8px; background: var(--night); color: var(--surface); font-size: 14px; font-weight: 500; line-height: 1.5; white-space: nowrap; pointer-events: none; }
-}
+/* Подсказка к крестику: общей, как в кабинете, на странице клиента нет */
+.win__x::after { content: attr(aria-label); display: none; position: absolute; z-index: 1; top: calc(100% + 4px); right: 0; padding: 8px 12px; border-radius: 8px; background: var(--night); color: var(--surface); font-size: 14px; font-weight: 500; line-height: 1.5; white-space: nowrap; pointer-events: none; }
+.win__x:focus-visible::after { display: block; }
+@media (hover: hover) { .win__x:hover::after { display: block; } }
 .win__ok { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; line-height: 1.4; }
 .win__ok li { display: flex; gap: 8px; }
-.win__ok .ico { margin-top: 3px; color: var(--good); }
+.win__ok .ico { margin-top: 3px; color: var(--good); } /* по высоте заглавных первой строки */
 .win > .btn { margin-top: 4px; }
-.grow { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 10px; align-items: center; margin: 0; font-size: 14px; }
+.grow { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 12px; align-items: center; margin: 0; font-size: 14px; }
 .grow dt { color: var(--muted); }
-.grow dd { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; margin: 0; }
+.grow dd { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; margin: 0; }
 .grow i { display: block; height: 14px; border-radius: 7px; background: var(--surface-2); }
 .grow i::before { content: ''; display: block; box-sizing: border-box; width: var(--w); height: 100%; border-radius: 7px; background: var(--plan); }
 .grow .is-new::before { background: linear-gradient(90deg, #7fdcb5, var(--mint)); }
@@ -1293,11 +1293,15 @@ body:has(> .tour) :is(.top, .demo-bar, .sheet) { view-transition-name: none !imp
 .prog-goal__row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
 .prog-goal__row > * { flex: 1 1 104px; }
 .prog-goal__row > .field:first-child { flex: 2 1 220px; }
-@media (min-width: 768px) { .prog-goal__row > .field:only-child { flex: 0 1 calc((100% - 8px) * 2 / 3); } } /* вровень со схемой */
+@media (min-width: 768px) { .prog-goal__row > .field:first-child:nth-last-child(-n + 2) { flex: 0 1 calc((100% - 8px) * 2 / 3); } } /* вровень со схемой */
 .prog-goal__row > .prog-goal__ex { flex: 3 1 240px; min-width: 0; }
 .prog-goal__foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 .prog-goal__foot > p { flex: 1 1 280px; }
-@media (max-width: 767.98px) { .prog-goal__foot > .btn { flex: 1 0 100%; } }
+.prog-goal__do { display: flex; gap: 8px; }
+@media (max-width: 767.98px) {
+  .prog-goal__row > .prog-goal__ex { flex-basis: 100%; } /* вес и повторы всегда вместе на своей строке */
+  .prog-goal__do { flex: 1 0 100%; flex-direction: column-reverse; } /* главная сверху */
+}
 .lrow__rec { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 14px; color: var(--info); }
 .lrow__rec b { font-weight: 600; }
 .lrow__rec.is-done { color: var(--good); }

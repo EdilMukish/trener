@@ -1718,8 +1718,7 @@ function draftGet(key) {
     return d;
   } catch { return null; }
 }
-function draftPut(key, rows) {
-  const has = Object.values(rows).some((d) => d.weight !== '' || d.reps !== '' || d.rir !== '' || d.pain !== '' || d.comment);
+function draftPut(key, rows, has = Object.values(rows).some((d) => d.weight !== '' || d.reps !== '' || d.rir !== '' || d.pain !== '' || d.comment)) {
   try { has ? localStorage.setItem(key, JSON.stringify({ at: Date.now(), rows })) : localStorage.removeItem(key); } catch {}
 }
 function draftDrop(key) { try { localStorage.removeItem(key); } catch {} }
@@ -2072,7 +2071,13 @@ function tabProgram(c) {
 
 // ---------- Цель на 12 недель ----------
 // Клиент видит её во вкладке «Путь», поэтому правки копятся в черновике и уходят по кнопке.
-const goalDraft = {}; // по id клиента: { kind, name, value, reps }
+const goalDrafts = {}; // по id клиента: { kind, name, value, reps }; копия в localStorage переживает перезагрузку
+const goalKey = (c) => `trainee:goal:${c.id}`;
+const goalDraft = (c) => goalDrafts[c.id] || draftGet(goalKey(c))?.rows;
+function keepGoal(c, d) {
+  if (d) { goalDrafts[c.id] = d; draftPut(goalKey(c), d, true); }
+  else { delete goalDrafts[c.id]; draftDrop(goalKey(c)); }
+}
 const toNum = (v) => (String(v ?? '').trim() === '' ? null : Number(String(v).replace(',', '.')));
 
 // Куда программа доведёт упражнение: самый большой вес (без веса — повторы) и его неделя. Разгрузки не в счёт.
@@ -2099,16 +2104,17 @@ function goalStart(c, kind, name) {
 function goalBlock(c) {
   // Поля нет в базе, пока не выполнен schema.sql: говорим об этом, а не роняем сохранение.
   if (c.target === undefined && !DEMO) return h('p', { class: 'flow-warn', style: 'margin:0 0 16px', text: 'Чтобы ставить клиенту цель, выполни файл schema.sql в Supabase → SQL Editor ещё раз, потом обнови страницу.' });
-  const saved = goalOf(c), d = goalDraft[c.id] || { kind: '', ...saved };
+  const saved = goalOf(c), d = goalDraft(c) || { kind: '', ...saved };
   const wi = weekInfo(c.start_date, today()), ru = (v) => String(v ?? '').replace('.', ',');
   const names = [...new Set(programOf(c).sort((a, b) => a.meso - b.meso || String(a.workout).localeCompare(b.workout) || a.ord - b.ord).map((r) => r.name))];
-  const put = (draft) => { if (draft) goalDraft[c.id] = draft; else delete goalDraft[c.id]; render(true); };
+  const put = (draft) => { keepGoal(c, draft); render(true); };
+  const settle = () => { put(null); $('.prog-goal').focus({ preventScroll: true }); }; // нажатая кнопка исчезает, фокус остаётся у цели
   const pickKind = (kind) => {
     if (kind) return put(kind === saved?.kind ? { ...saved } : goalStart(c, kind, names.find((n) => goalPlan(c, n)?.kg) || names[0]));
     if (saved) dropGoal(c); else put(null);
   };
   const kind = field('Цель на 12 недель', select([['', 'Без цели'], ...GOAL_KINDS], d.kind, pickKind));
-  const box = (fields, ...rest) => h('div', { class: 'prog-goal' }, h('div', { class: 'prog-goal__row' }, kind, fields), rest);
+  const box = (fields, ...rest) => h('div', { class: 'prog-goal', tabindex: '-1' }, h('div', { class: 'prog-goal__row' }, kind, fields), rest);
   if (!d.kind) return box(null);
 
   const lift = d.kind === 'lift', body = d.kind === 'weight' || d.kind === 'waist';
@@ -2129,7 +2135,7 @@ function goalBlock(c) {
   const thin = (v) => (d.kind === 'weight' && toNum(v) < least && !(toNum(v) >= now?.value) ? `Для роста ${ru(c.height)} см это ниже нормы. Впиши от ${least} кг` : '');
   const checks = { lift: (v) => (!heavy && [null, 0].includes(toNum(v)) ? '' : amount(v, 60)), weight: (v) => amount(v, 70) || thin(v), waist: (v) => amount(v, 80), visits: (v) => whole(v, 24) };
   const num = (key, label, check, mode = 'decimal') => {
-    const el = guard(h('input', { class: 'input num', inputmode: mode, value: ru(d[key]), oninput: (e) => { d[key] = e.target.value; goalDraft[c.id] = d; say(); } }), check);
+    const el = guard(h('input', { class: 'input num', inputmode: mode, value: ru(d[key]), oninput: (e) => { d[key] = e.target.value; keepGoal(c, same() ? null : d); say(); } }), check);
     return { el, field: field(label, el) };
   };
   const value = num('value', { lift: heavy ? 'Вес, кг' : 'Вес, кг, если есть', weight: 'Вес, кг', waist: 'Талия, см', visits: 'Тренировок' }[d.kind], checks[d.kind], d.kind === 'visits' ? 'numeric' : 'decimal');
@@ -2138,6 +2144,7 @@ function goalBlock(c) {
   // Под полями: от чего отталкиваться и что видит клиент.
   const facts = h('p', { class: 'muted small num' }), warn = h('p', { class: 'hint hint--warn', role: 'status' });
   const btn = h('button', { type: 'button', class: 'btn', text: saved ? 'Сохранить цель' : 'Поставить цель', onclick: () => send() });
+  const acts = h('div', { class: 'prog-goal__do' }, h('button', { type: 'button', class: 'btn btn--ghost', text: 'Сбросить ввод', onclick: settle }), btn);
   const say = () => {
     const st = saved && same() ? goalState(c, saved, logsOf(c), points) : null;
     facts.textContent = [
@@ -2146,14 +2153,14 @@ function goalBlock(c) {
         : `Сделано ${goalState(c, { kind: 'visits', value: 1 }, logsOf(c)).now}, по плану за ${WEEKS} недель ${planTotal(c)}.`,
       plan?.kg && plan.week > (wi.week || 0) ? `По программе к неделе ${plan.week} будет ${fmtWeight(plan.kg)}.` : '',
       st ? (st.reached ? 'Цель достигнута, можно поставить новую.' : st.left === null ? 'Клиент видит цель во вкладке «Путь».' : `До цели ${fmtGoal(saved, st.left)}. Клиент видит её во вкладке «Путь».`)
-        : saved ? `Клиент пока видит прежнюю цель: ${lower(goalTitle(saved))}.` : `Клиент увидит цель${body ? ' и замеры' : ''} во вкладке «Путь».`,
+        : saved ? `Клиент пока видит прежнюю цель: ${lower(goalTitle(saved))}.` : `Цель ещё не поставлена. Клиент увидит её${body ? ' и замеры' : ''} во вкладке «Путь».`,
     ].filter(Boolean).join(' ');
     // Быстрее килограмма в неделю худеть небезопасно.
     const weeks = wi.started && !wi.finished ? WEEKS - wi.week + 1 : WEEKS, off = d.kind === 'weight' && now ? now.value - toNum(d.value) : 0;
     const fast = toNum(d.value) > 0 && off > weeks && !thin(d.value); // ниже нормы: об этом скажет само поле
     warn.textContent = fast ? `Выходит ${ru(Math.round((off / weeks) * 10) / 10)} кг в неделю. Безопасно до 1 кг: за ${weeks} ${plural(weeks, 'неделю', 'недели', 'недель')} до ${ru(Math.round((now.value - weeks) * 10) / 10)} кг.` : '';
     warn.hidden = !fast;
-    btn.hidden = !!same(); // сохранять нечего: цель уже такая
+    acts.hidden = !!same(); // сохранять нечего: цель уже такая
   };
   say();
 
@@ -2167,7 +2174,7 @@ function goalBlock(c) {
       return;
     }
     try { await busy(btn, 'Сохраняю…', () => save('clients', { id: c.id, target: next }, true)); } catch { return; } // ошибку показал save(), черновик остался
-    put(null);
+    settle();
     toast(saved ? 'Цель сохранена' : 'Цель поставлена');
   };
   return box([
@@ -2175,12 +2182,12 @@ function goalBlock(c) {
     value.field, reps?.field],
   lift && !names.includes(d.name) ? h('p', { class: 'flow-warn', text: 'Этого упражнения больше нет в программе. Выбери другое, иначе цель не сдвинется.' }) : null,
   warn,
-  h('div', { class: 'prog-goal__foot' }, facts, btn));
+  h('div', { class: 'prog-goal__foot' }, facts, acts));
 }
 
 async function dropGoal(c) {
   const was = c.target;
-  const write = async (target) => { try { await save('clients', { id: c.id, target }, true); delete goalDraft[c.id]; return true; } catch { return false; } finally { render(true); } };
+  const write = async (target) => { try { await save('clients', { id: c.id, target }, true); keepGoal(c, null); return true; } catch { return false; } finally { render(true); } };
   if (await write({})) toast('Цель убрана', false, { label: 'Отменить', run: () => write(was) });
 }
 
