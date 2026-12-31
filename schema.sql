@@ -128,6 +128,10 @@ alter table public.exercises add column if not exists level int check (level bet
 alter table public.clients add column if not exists nutrition jsonb not null default '{}';
 -- Цель на 12 недель: клиент видит её во вкладке «Путь». Помнит номер цикла, поэтому в новом цикле ставится новая.
 alter table public.clients add column if not exists target jsonb not null default '{}';
+-- Вызов недели: у двух-трёх клиентов одна группа. team_ok — когда клиент согласился, что остальные увидят
+-- его имя и число тренировок. Без этой даты его неделю никто не видит.
+alter table public.clients add column if not exists team uuid;
+alter table public.clients add column if not exists team_ok date;
 -- Настройки тренера, одна строка: контакт для кнопки «Написать тренеру» у клиента.
 create table if not exists public.settings (
   id      int primary key default 1 check (id = 1),

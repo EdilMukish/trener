@@ -20,6 +20,7 @@ export const ICONS = {
   checkCircle: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM8 12.5l2.8 2.8L16.5 9.5', xCircle: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM9 9l6 6M15 9l-6 6',
   alertCircle: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 7.5v5.5M12 16v.5', bolt: 'M13 3L5 13.5h6L10 21l9-11h-6V3Z',
   trendUp: 'M3 17l6-6 4 4 8-8M15 7h6v6', trendDown: 'M3 7l6 6 4-4 8 8M15 17h6v-6', equal: 'M5 9h14M5 15h14',
+  level: 'M12 2.8l8 4.6v9.2l-8 4.6-8-4.6V7.4l8-4.6ZM8.5 13.7 12 10.2l3.5 3.5',
   trophy: 'M8 4h8v5a4 4 0 0 1-8 0V4ZM8 6H5a3 3 0 0 0 3 5M16 6h3a3 3 0 0 1-3 5M12 13v4M10 17h4M8 20h8',
   comment: 'M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-9l-4.5 3.5V17H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z', send: 'M21 3l-7 18-3.5-7.5L3 10l18-7ZM10.5 13.5L21 3',
   play: 'M7 5l12 7-12 7V5Z', flag: 'M5 21V4M5 4.5h12l-2.5 4 2.5 4H5', hourglass: 'M7 3h10M7 21h10M8 3v4l4 5 4-5V3M8 21v-4l4-5 4 5v4',

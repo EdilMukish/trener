@@ -11,7 +11,7 @@
       { "key": "X-Content-Type-Options", "value": "nosniff" },
       { "key": "Referrer-Policy", "value": "no-referrer" }
     ] },
-    { "source": "/(|index.html|client.html|app.js|client.js|arc.js|icons.js|logic.js|path.js|prep.js|library.js|tour.js|motion.js|style.css|demo.js|names-en.js|manifest.webmanifest)", "headers": [
+    { "source": "/(|index.html|client.html|app.js|client.js|arc.js|icons.js|logic.js|path.js|game.js|prep.js|library.js|tour.js|motion.js|style.css|demo.js|names-en.js|manifest.webmanifest)", "headers": [
       { "key": "Cache-Control", "value": "no-cache" }
     ] }
   ]

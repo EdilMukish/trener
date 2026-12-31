@@ -6,6 +6,7 @@ import {
 import {
   pathWeeks, streakOf, streakText, pauseText, goalOf, goalValue, goalTitle, goalState, goalMarks, fmtGoal, fmtSet, unitOf, lower, cycleRecords, recordNote, dayResult, pathSvg, pathLabel,
 } from './path.js';
+import { POINTS, gameOf, gameDay, points, leftText, nextBadge, badgeSvg, mondayOf, mateWeek, standing, teamText, lastText } from './game.js';
 import { icon } from './icons.js';
 import { demoShare } from './demo.js';
 import { runTour } from './tour.js';
@@ -39,6 +40,8 @@ const chip = (text, tone = '') => (!tone || tone === 'muted' || tone === 'strong
   ? h('span', { class: `meta${tone === 'strong' ? ' meta--strong' : ''}`, text })
   : h('span', { class: `chip chip--${tone}`, text }));
 
+// d — сегодня по часам клиента: по этой дате сервер считает неделю группы.
+const ask = () => fetch(`/api/share?k=${encodeURIComponent(token)}&d=${isoDate(new Date())}`, { cache: 'no-store' });
 async function load() {
   if (!token) return fail('Ссылка неполная. Попросите тренера прислать её ещё раз.');
   if (token === 'demo') {
@@ -47,15 +50,40 @@ async function load() {
     return render();
   }
   try {
-    const r = await fetch(`/api/share?k=${encodeURIComponent(token)}`, { cache: 'no-store' });
+    const r = await ask();
     const data = await r.json();
     if (!r.ok) return fail(r.status >= 500 ? 'Сервер сейчас не отвечает. Обновите страницу через минуту.' : (data.error || 'Обновите страницу через минуту.'));
     S.data = data;
+    loadedAt = Date.now();
     render();
   } catch {
     fail('Нет связи. Проверьте интернет и обновите страницу.');
   }
 }
+
+// Страница на телефоне живёт днями. Вернулись к ней через пять минут и позже: берём свежие данные,
+// иначе неделя группы и программа отстанут.
+let loadedAt = 0, hiddenAt = 0;
+let sends = 0; // растёт в начале и в конце каждой отправки результатов
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden) { hiddenAt = Date.now(); return; }
+  if (!S.data || token === 'demo') return;
+  // Прошла ночь: вчерашний ввод остаётся в черновике за вчера, экран открывается на сегодня.
+  if (hiddenAt && Date.now() - hiddenAt > 4 * 36e5 && isoDate(new Date(hiddenAt)) !== isoDate(new Date())) { setDay(null); render(true); }
+  if (Date.now() - loadedAt < 5 * 6e4) return;
+  const mark = sends, before = loadedAt;
+  loadedAt = Date.now();
+  try {
+    const r = await ask();
+    if (!r.ok) return;
+    const data = await r.json();
+    // Клиент мог отправить результат (или он ещё отправляется) либо начать вводить: тогда оставляем как есть до следующего раза.
+    if (mark !== sends || touring || root.querySelector('[aria-busy="true"]') || document.activeElement?.matches('#cl input, #cl select')) { loadedAt = before; return; }
+    if (JSON.stringify(data) === JSON.stringify(S.data)) return;
+    S.data = data;
+    render(true);
+  } catch { loadedAt = before; } // нет связи: остаются прежние данные
+});
 
 function fail(msg) {
   root.replaceChildren(h('div', { class: 'mark' }, h('span', { class: 'mark__lanes', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), 'trainee'), h('p', { class: 'cl__hello', text: 'Программа не открылась' }), h('p', { class: 'muted', text: msg }));
@@ -227,9 +255,9 @@ function paint() {
 const woName = (w) => `Тренировка\u00a0${String(w).replace(/^T/, '')}`; // неразрывный: номер не остаётся один на строке
 
 // Ссылка тренеру с готовым текстом.
-function trainerLink(text, cls = 'btn btn--small ask') {
+function trainerLink(text, cls = 'btn btn--small ask', label = 'Написать тренеру') {
   const { app, href } = chatLink(S.data.trainer, text);
-  return h('a', { class: cls, href, target: '_blank', rel: 'noopener', text: 'Написать тренеру', 'aria-label': `Написать тренеру в ${app}` });
+  return h('a', { class: cls, href, target: '_blank', rel: 'noopener', text: label, 'aria-label': `${label}${label === 'Написать тренеру' ? '' : ': написать тренеру'} в ${app}` });
 }
 
 // Поля для своей записи результатов (дома и на площадке).
@@ -347,6 +375,7 @@ async function saveLogs(list, logWeek, btn) {
   // меньше 100 мс — без кружка, чтобы не мигало
   const t = setTimeout(() => { btn.disabled = true; btn.classList.add('is-loading'); btn.textContent = 'Сохраняю…'; }, 100);
   let done = false;
+  sends += 1;
   try {
     let r;
     try {
@@ -364,6 +393,7 @@ async function saveLogs(list, logWeek, btn) {
   } catch (e) {
     flash(btn, e.message);
   } finally {
+    sends += 1;
     clearTimeout(t);
     btn.removeAttribute('aria-busy'); btn.disabled = false; btn.classList.remove('is-loading');
     btn.textContent = label;
@@ -485,7 +515,7 @@ function viewToday(c, scheme, rows, now) {
 // Всё, по чему считаются цель, недели и рекорды. old — лучшие прежние подходы: с ними сравниваем новые.
 const pathCtx = () => ({
   client: S.data.client, scheme: S.data.scheme, rows: S.data.rows.filter((r) => !isPlaceholder(r)),
-  logs: S.data.logs || [], old: S.data.past || [], points: S.data.points || [],
+  logs: S.data.logs || [], old: S.data.past || [], points: S.data.points || [], base: S.data.base || null,
 });
 
 // У упражнения: какой подход станет рекордом. Уже записано: взят рекорд или нет.
@@ -509,10 +539,11 @@ function winCard(c, rows, now) {
   if (seen && (seen.off || seen.on !== today)) return null;
   const r = dayResult({ ...pathCtx(), day });
   if (!r) return null;
+  const game = gameDay(pathCtx(), day, now), fresh = !r.pain && (game.up || game.badges.length > 0); // болело: не до очков
   if (!S.win) {
     const did = own.filter((l) => l.date === day);
     const whole = [...new Set(did.map((l) => l.workout))].some((w) => rowsFor(rows, mesoOf(did[0].week), w).every((x) => did.some((l) => l.plan_row_id === x.id)));
-    if (c.self_log && day === today ? !whole : r.kind === 'done') return null;
+    if (c.self_log && day === today ? !whole : r.kind === 'done' && !fresh) return null;
   }
   const mark = (off) => { winSeen = { day, on: today, off }; try { localStorage.setItem(WIN_KEY, JSON.stringify(winSeen)); } catch {} };
   mark(false);
@@ -524,15 +555,22 @@ function winCard(c, rows, now) {
     : r.kind === 'record' ? ['Новый рекорд', name(rec)]
     : r.kind === 'back' ? ['Серия вернулась', 'С возвращением!']
     : r.kind === 'week' ? (streak.n > 1 ? ['Неделя засчитана', `${streak.n}\u00a0${streakText(streak)}`] : ['Серия началась', 'Первая неделя засчитана'])
+    : fresh ? (game.up ? ['Новый уровень', `${game.now.level}-й уровень`] : ['Новый значок', game.badges[0].title])
     : [null, 'Тренировка записана'];
+  // Главная новость уже в заголовке: ниже остальные.
+  const top = r.kind === 'done' && fresh, news = top && !game.up ? game.badges.slice(1) : game.badges;
+  const team = day >= isoDate(mondayOf(now)) ? teamNow(now) : null;
   // К цели по весу и талии ведут замеры, поэтому после тренировки о них молчим.
   const closer = state && !state.reached && state.left !== null && (goal.kind === 'visits' || own.some((l) => l.date === day && l.name === goal.name));
   const ok = [
-    S.win ? (r.kind === 'done' ? S.win.note : `Тренировка записана. ${S.win.note}`) : null,
+    S.win ? (r.kind === 'done' && !top ? S.win.note : `Тренировка записана. ${S.win.note}`) : null,
     ...(r.pain ? [] : more.slice(0, 3).map((x) => `Ещё рекорд: ${lower(name(x))}`)),
     r.back && r.kind !== 'back' && !r.closed ? kept : null,
     r.closed && r.kind !== 'week' ? `Неделя засчитана, ${streak.n === 1 ? 'серия началась' : streak.solid ? `${streak.n} подряд` : `в серии ${streak.n}`}` : null,
     closer ? `До цели осталось ${fmtGoal(goal, state.left)}` : null,
+    !r.pain && news.length ? `${news.length > 1 ? 'Новые значки' : 'Новый значок'}: ${news.map((b) => lower(b.title)).join(', ')}` : null,
+    !r.pain && game.got ? `+${points(game.got)}, ${game.up && !top ? `теперь ${game.now.level}-й уровень` : leftText(game.now, 'уровня ')}` : null,
+    !r.pain && team?.plan ? (team.closed ? teamText(team) : `Вызов недели: вместе ${team.done} из\u00a0${team.plan}`) : null,
   ].filter(Boolean);
   const left = week && !week.ok ? week.need - week.fact : 0;
   return h('section', { class: 'card win', tabindex: '-1', 'aria-labelledby': 'win-h' },
@@ -597,7 +635,52 @@ function viewPath(c, scheme, rows, now) {
       h('section', { class: 'card' },
         last ? [h('h3', { class: 'path__sum' }, h('b', { class: 'num', text: recs.length }), ` ${plural(recs.length, 'рекорд', 'рекорда', 'рекордов')}`),
           h('p', { class: 'small muted', text: `Последний: ${lower(shortName(last.name))} ${fmtSet(last.log, unitOf(rows, last.log))}` })]
-          : [h('h3', { class: 'path__name', text: 'Рекорды' }), h('p', { class: 'small muted', text: 'Рекорд появится, когда сделаете в упражнении больше, чем раньше.' })])) : null);
+          : [h('h3', { class: 'path__name', text: 'Рекорды' }), h('p', { class: 'small muted', text: 'Рекорд появится, когда сделаете в упражнении больше, чем раньше.' })])) : null,
+    teamCard(now),
+    wi.started || ctx.base ? levelCards(gameOf(ctx, now)) : null);
+}
+
+// Группа на этой неделе. Свою строку считаем из своих записей: так она растёт сразу после сохранения.
+function teamNow(now) {
+  const t = S.data.team, monday = mondayOf(now);
+  if (!t || t.from !== isoDate(monday)) return null; // данные с прошлой недели: ждём свежих
+  return { ...standing(t.mates.map((m, i) => ({ ...m, i, ...(m.me ? mateWeek(pathCtx(), monday) : {}) }))), last: t.last };
+}
+function teamCard(now) {
+  const t = teamNow(now);
+  if (!t) return null;
+  return h('section', { class: 'card team', 'aria-labelledby': 'team-h' },
+    h('h2', { class: 'path__name', id: 'team-h', text: 'Вызов недели' }),
+    h('p', { class: `small ${t.closed ? 'team__won' : 'muted'}` }, t.closed ? icon('checkCircle') : null, teamText(t, now)),
+    h('ul', {}, t.list.map((m) => h('li', {},
+      h('span', { class: 'team__place num' }, m.place, m.place ? h('span', { class: 'sr-only', text: ' место' }) : null),
+      h('span', { class: `av av--c${m.i}`, 'aria-hidden': 'true', text: m.name.charAt(0) }),
+      h('span', { class: 'team__who' }, h('b', { text: m.me ? 'Вы' : m.name }),
+        h('span', { class: 'small muted num', text: m.plan ? `${m.done} из ${m.plan}` : 'Пока без программы' })),
+      m.plan ? h('span', { class: 'cells', 'aria-hidden': 'true' }, Array.from({ length: m.plan }, (_, i) => h('i', { class: i < m.done ? 'is-on' : null }))) : null))),
+    t.last ? h('p', { class: 'small muted', text: lastText(t.last) }) : null,
+    h('p', { class: 'small muted', text: 'Сравнивается доля своего плана. Веса, упражнения и самочувствие другим не видны.' }),
+    trainerLink('Здравствуйте! Хочу выйти из вызова недели.', 'btn btn--ghost btn--small team__out', 'Выйти из вызова'));
+}
+
+// Уровень и значки: очки копятся из цикла в цикл и не сгорают.
+function levelCards(g) {
+  const next = nextBadge(g.badges);
+  return [
+    h('section', { class: 'card', 'aria-labelledby': 'rank-h' },
+      h('div', { class: 'rank' }, h('b', { class: 'rank__n num', 'aria-hidden': 'true', text: g.level }),
+        h('div', {}, h('h2', { class: 'path__name', id: 'rank-h' }, 'уровень', h('span', { class: 'sr-only', text: ` ${g.level}` })),
+          h('p', { class: 'small muted num', text: `${points(g.points)}, ${leftText(g)}` }))),
+      h('div', { class: 'rank__bar', 'aria-hidden': 'true' }, h('i', { style: `--w:${Math.round(g.share * 100)}%` })),
+      h('dl', { class: 'rank__pts num' }, POINTS.map(([, name, price]) => h('div', {}, h('dt', { text: name }), h('dd', { text: `+${price}` })))),
+      h('p', { class: 'small muted', text: 'Очки не сгорают. Тренировки сверх плана их не прибавляют: отдых тоже часть программы.' })),
+    h('section', { class: 'card', 'aria-labelledby': 'badges-h' },
+      h('h2', { class: 'path__name', id: 'badges-h', text: 'Значки' }),
+      h('p', { class: 'small muted num', text: next ? `Ближайший: ${lower(next.title)}, осталось ${next.left}` : 'Все значки собраны' }),
+      // Число уже на значке, поэтому под ним только слово.
+      h('ul', { class: 'badges' }, g.badges.map((b, i) => h('li', { class: b.on ? 'is-on' : null }, badgeSvg(b, i / (g.badges.length - 1)),
+        h('span', { 'aria-hidden': 'true', text: b.title.replace(new RegExp(`^${b.pic} `), '') }),
+        h('span', { class: 'sr-only', text: `${b.title}: ${b.on ? 'получен' : `пока ${b.have} из ${b.need}`}` })))))];
 }
 
 // Норма и советы, которые вписал тренер. Вкладка есть, только когда он что-то вписал.

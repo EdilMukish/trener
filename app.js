@@ -7,6 +7,7 @@ import {
   PICK_NAME, isPlaceholder, isUnload, nextWorkout, trainingDays, weekday, dayName, inCycle, nextCycle, repsUnit, trainerContact, periodization, planFact, FOOD_GOALS, FOOD_ACTIVITY, FOOD_NUMBERS, foodDefaults, foodCalc, foodGap, foodTips, plural, repRange, chatLink,
 } from './logic.js';
 import { GOAL_KINDS, goalOf, goalTitle, goalState, goalPoints, fmtGoal, fmtSet, unitOf, lower, recordList, recordNote, pathWeeks, dayResult, praiseOf, praiseText } from './path.js';
+import { TEAM_MIN, TEAM_MAX, gameOf, pastTally, points as pointsText, leftText, mondayOf, mateWeek, standing, teamText, mateNames } from './game.js';
 import { icon } from './icons.js';
 import { PREP_KINDS, prepFor, prepOptions, prepWarn, insertPrep } from './prep.js';
 import { demoApi } from './demo.js';
@@ -15,7 +16,7 @@ import { smooth, fadeIn } from './motion.js';
 import { arcSvg, spectrum } from './arc.js';
 import { nameEn, nameRu, youtubeSearch, nameHas, norm } from './names-en.js';
 
-const APP_VERSION = 'v73'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v74'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -626,6 +627,7 @@ const logsOf = (c) => allLogsOf(c).filter(inCycle(c));
 // Всё для «Пути»: цель, недели и рекорды считаются по тем же данным, что у клиента.
 const pointsOf = (c, goal = goalOf(c)) => goalPoints(goal, S.data.measurements.filter((m) => m.client_id === c.id), c.weight);
 const pathOf = (c) => ({ client: c, scheme: schemeOf(c), rows: programOf(c), logs: allLogsOf(c), points: pointsOf(c) });
+const levelOfClient = (c) => gameOf({ ...pathOf(c), base: pastTally({ client: c, schemes: S.data.schemes, logs: allLogsOf(c), cycles: (S.data.cycles || []).filter((x) => x.client_id === c.id) }) });
 // Программа у клиента: ссылка выпущена или клиент уже сам отмечал тренировки.
 const sentTo = (c, logs = S.data.logs) => !!c.share_token || logs.some((l) => l.client_id === c.id && l.by_client);
 const today = () => new Date();
@@ -997,7 +999,7 @@ function viewHome() {
 
   return [
     topBar(dock(0), iconBtn('Выйти из кабинета', 'door', () => logout())),
-    S.showArchived ? null : [weekCard([...book.values()], t), praiseCard([...book.values()], t)],
+    S.showArchived ? null : [weekCard([...book.values()], t), praiseCard([...book.values()], t), teamCard(book, t)],
     h('div', { class: 'section tools' },
       h('div', { class: 'section__title' },
         S.showArchived ? iconBtn('Вернуться к активным клиентам', 'back', () => { S.showArchived = false; render(); }, { class: 'icon section__back' }) : null,
@@ -1019,7 +1021,7 @@ function viewHome() {
         S.showArchived ? null : iconBtn('Открыть архив', 'archive', () => { S.showArchived = true; render(); }),
         h('button', { type: 'button', class: 'btn btn--primary btn--small', 'data-tour': 'add-client', 'aria-label': 'Добавить клиента', onclick: newClientSheet }, icon('plus'), 'Клиент'))),
     h('div', { id: 'list' }, list),
-    S.showArchived ? null : contactBox(),
+    S.showArchived ? null : [teamStart(), contactBox()],
     S.showArchived || TOUR || !S.data.clients.length ? null : h('button', { class: 'btn btn--ghost btn--small tour-again', text: 'Пройти тренажёр', onclick: openTour }),
   ];
 }
@@ -1068,6 +1070,124 @@ function praiseSheet(c, r) {
     link.addEventListener('click', () => setTimeout(done)); // сначала откроется чат
     return [h('button', { class: 'btn btn--ghost', text: 'Скопировать текст', onclick: async () => { if (await copyText(text.value, 'Текст скопирован')) done(); } }), link];
   });
+}
+
+// ---------- Вызов недели ----------
+// Мини-группа из двух-трёх клиентов. Архивный в ней не виден; остался один, значит вызова нет и он свободен.
+function teamList() {
+  const map = new Map();
+  for (const c of S.data.clients) if (c.team && c.team_ok && !c.archived) map.set(c.team, [...(map.get(c.team) || []), c]);
+  return [...map].filter(([, list]) => list.length >= TEAM_MIN).map(([id, list]) => ({ id, list }));
+}
+// Кого ещё можно позвать: активные и не занятые в другой группе.
+const teamFree = (id = null) => {
+  const taken = new Set(teamList().filter((x) => x.id !== id).flatMap((x) => x.list));
+  return S.data.clients.filter((c) => !c.archived && !taken.has(c)).sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+};
+const teamNames = (list) => mateNames(list.map((c) => c.name));
+const andList = (names) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} и ${names[names.length - 1]}` : names[0] || '');
+
+function teamCard(book, t) {
+  const teams = teamList(), monday = mondayOf(t);
+  if (!teams.length) return null;
+  return h('section', { class: 'dlist crew', 'aria-labelledby': 'crew-h' },
+    h('div', { class: 'crew__top' }, h('h2', { class: 'dlist__h', id: 'crew-h', text: 'Вызов недели' }),
+      teamFree().length >= TEAM_MIN ? iconBtn('Собрать ещё группу', 'plus', () => teamSheet()) : null),
+    h('ul', {}, teams.map(({ id, list }) => {
+      const open = S.fold.crew === id, week = standing(list.map((c) => ({ c, ...mateWeek(book.get(c.id), monday) })));
+      return [h('li', {}, h('button', { type: 'button', class: 'dlist__fold', 'data-team': id, 'aria-expanded': String(open), onclick: () => { S.fold.crew = open ? '' : id; render(); } },
+        icon(week.closed ? 'checkCircle' : 'users'),
+        h('span', { class: 'dlist__text' }, h('b', { text: teamNames(list).join(', ') }), h('span', { class: `small num ${week.closed ? 'crew__won' : 'muted'}`, text: teamText(week, t) })),
+        h('span', { class: 'dlist__chev', 'aria-hidden': 'true' }, icon('chevDown')))),
+      open ? [week.list.map(({ c, done, plan }) => h('li', {},
+        h('button', { type: 'button', class: 'dlist__who', onclick: () => { S.tab[c.id] = 'history'; go(`#/c/${c.id}`); } },
+          avatar(c.name, '', c.id), h('span', { class: 'dlist__text' }, h('b', { text: c.name }), h('span', { class: 'muted small num', text: plan ? `${done} из ${plan}` : 'Пока без программы' }))),
+        plan ? h('span', { class: 'cells', 'aria-hidden': 'true' }, Array.from({ length: plan }, (_, i) => h('i', { class: i < done ? 'is-on' : null }))) : null)),
+      h('li', {}, h('button', { type: 'button', class: 'btn btn--small', text: 'Изменить группу', onclick: () => teamSheet(id) }))] : null];
+    })));
+}
+
+// Группы ещё нет: предложение стоит под списком клиентов и не отодвигает его.
+function teamStart() {
+  if (teamList().length || teamFree().length < TEAM_MIN) return null;
+  const draft = teamDraft(null), asked = draft && teamFree().filter((c) => draft.includes(c.id));
+  // Поля нет в базе, пока не выполнен schema.sql: говорим об этом, а не роняем сохранение.
+  const ready = DEMO || S.data.clients[0].team !== undefined;
+  return h('section', { class: 'meso-box contact-box', 'aria-labelledby': 'crew-h' },
+    h('h2', { class: 'path__name', id: 'crew-h', text: 'Вызов недели' }),
+    h('p', { class: 'muted small', style: 'margin:0', text: asked?.length ? `Ждём согласия: ${andList(teamNames(asked))}.`
+      : `Двое или трое клиентов закрывают неделю вместе и видят, кто сколько сделал из своего плана.${ready ? '' : ' Чтобы собрать группу, выполни файл schema.sql в Supabase → SQL Editor ещё раз, потом обнови страницу.'}` }),
+    ready ? h('button', { type: 'button', class: 'btn btn--small ask', text: 'Собрать группу', onclick: () => teamSheet() }) : null);
+}
+
+// Согласия ждут часами, поэтому выбор живёт 3 дня, как другие черновики. Отметку о согласии не запоминаем: её ставят осознанно.
+const teamKey = (id) => `trainee:team:${id || 'new'}`;
+const teamDraft = (id) => { const d = draftGet(teamKey(id))?.rows; return Array.isArray(d) ? d : null; };
+const TEAM_ASK = 'Здравствуйте! Предлагаю вызов недели: двое-трое моих клиентов закрывают неделю вместе. Участники увидят ваше имя и сколько тренировок сделано из плана. Веса, упражнения и самочувствие не видны, выйти можно в любой момент. Участвуете?';
+
+function teamSheet(id = null) {
+  const was = (teamList().find((x) => x.id === id)?.list || []).map((c) => c.id), free = teamFree(id);
+  // Номер новой группы придумываем заранее: повтор после обрыва связи попадёт в неё же.
+  const group = id || crypto.randomUUID?.() || null;
+  const known = (list) => Array.from({ length: TEAM_MAX }, (_, i) => (free.some((c) => c.id === list[i]) ? list[i] : ''));
+  let ids = known(teamDraft(id) || was);
+  const picked = () => ids.filter(Boolean), fresh = () => picked().filter((x) => !was.includes(x));
+  const same = () => picked().length === was.length && !fresh().length;
+
+  const pickers = ids.map((_, i) => guard(h('select', { class: 'select', onchange: (e) => { ids[i] = e.target.value; agree.checked = false; clearInvalid(agree); keep(); sync(); } }),
+    () => (i >= TEAM_MIN || picked().length >= TEAM_MIN || ids[i] ? '' : `Выбери ${['первого', 'второго'][i]} участника`)));
+  const agree = h('input', { type: 'checkbox', onchange: () => clearInvalid(agree) });
+  guard(agree, () => (!fresh().length || agree.checked ? '' : 'Сначала спроси клиентов, потом отметь согласие'));
+  const ask = h('div', { class: 'crew__ask' },
+    h('div', { class: 'field' }, h('div', { class: 'crew__top' }, h('span', { text: 'Вопрос клиенту' }), iconBtn('Скопировать вопрос', 'copy', () => copyText(TEAM_ASK, 'Вопрос скопирован'))),
+      h('p', { class: 'small', text: TEAM_ASK })),
+    h('div', { class: 'field' }, h('label', { class: 'check crew__ok' }, agree, h('span', { text: 'Все согласны показать друг другу имя и число тренировок' }))));
+  const young = h('p', { class: 'flow-warn', role: 'status' }), idle = h('p', { class: 'muted small', style: 'margin:0', role: 'status' });
+  const reset = h('button', { type: 'button', class: 'btn btn--ghost btn--small crew__reset', text: 'Сбросить выбор', onclick: () => { ids = known(was); agree.checked = false; pickers.concat(agree).forEach(clearInvalid); keep(); sync(); pickers[0].focus(); } });
+  const keep = () => { draftPut(teamKey(id), picked(), !same() && picked().length > 0); render(true); }; // под шторкой видно, кого ждём
+  const sync = () => {
+    pickers.forEach((el, i) => {
+      el.replaceChildren(...[['', i < TEAM_MIN ? 'Выбери клиента' : 'Без третьего'], ...free.filter((c) => c.id === ids[i] || !ids.includes(c.id)).map((c) => [c.id, c.name])].map(([v, text]) => h('option', { value: v, text })));
+      el.value = ids[i];
+      if (picked().length >= TEAM_MIN) clearInvalid(el);
+    });
+    const list = picked().map((x) => byId(S.data.clients, x)), teens = list.filter((c) => fresh().includes(c.id) && Number(c.age) > 0 && Number(c.age) < 18);
+    const off = list.filter((c) => !mateWeek(pathOf(c), mondayOf(today())).plan);
+    ask.hidden = id && !fresh().length;
+    young.hidden = !teens.length;
+    young.textContent = `До 18 лет нужно и согласие родителей: ${andList(teamNames(teens))}.`;
+    idle.hidden = !off.length;
+    idle.textContent = `На этой неделе без программы: ${andList(teamNames(off))}. В общий счёт не войдёт, пока программа не начнётся.`;
+    reset.hidden = same() || !picked().length;
+  };
+
+  // После записи: новые строки клиентов вместо старых, черновик не нужен, фокус на карточке группы.
+  const write = async (btn, label, body, done) => {
+    if (btn.getAttribute('aria-busy') === 'true') return;
+    let out;
+    try { out = await busy(btn, label, () => api('team', { team: group, day: isoDate(today()), ...body })); } catch (e) { showError(e); btn.focus(); return; }
+    for (const row of out.rows) Object.assign(byId(S.data.clients, row.id), row);
+    draftDrop(teamKey(id));
+    S.fold.crew = out.team || '';
+    wrap.remove();
+    render(true);
+    // Распустили одну из групп: фокус на оставшейся, а если групп больше нет, на «Собрать группу».
+    (document.querySelector(`[data-team="${out.team}"]`) || $('.crew .dlist__fold') || $('#crew-h ~ .btn'))?.focus({ preventScroll: true });
+    toast(done);
+  };
+  const wrap = sheet(id ? 'Группа вызова' : 'Новая группа', h('div', { class: 'meso-box' },
+    pickers.map((el, i) => field(['Первый участник', 'Второй участник', 'Третий участник, если нужен'][i], el)),
+    reset, young, idle, ask), () => [
+    id ? h('button', { type: 'button', class: 'btn btn--ghost btn--danger', text: 'Распустить группу', onclick: (e) => inlineConfirm(e.currentTarget.parentElement, {
+      text: `Распустить группу? ${andList(teamNames(was.map((x) => byId(S.data.clients, x))))} больше не увидят отметки друг друга.`, verb: 'Распустить',
+      onConfirm: (ev) => write(ev.currentTarget, 'Распускаю…', { ids: [] }, 'Группа распущена') }) })
+      : h('button', { type: 'button', class: 'btn btn--ghost', text: 'Отмена', onclick: () => wrap.remove() }),
+    h('button', { type: 'button', class: 'btn btn--primary', text: id ? 'Сохранить группу' : 'Собрать группу', onclick: (e) => {
+      if (!checkFields([...pickers, agree])) return;
+      if (id && same()) return wrap.remove();
+      write(e.currentTarget, id ? 'Сохраняю…' : 'Собираю…', { ids: picked(), agreed: agree.checked }, id ? 'Группа сохранена' : 'Группа собрана');
+    } })]);
+  sync();
 }
 
 // Куда ведёт кнопка «Написать тренеру» у клиента. Хранится в базе: другой тренер впишет свой.
@@ -1535,6 +1655,7 @@ function journalSummary(c) {
   const last = allLogsOf(c).reduce((m, l) => (!m || l.date > m ? l.date : m), null);
   const since = last ? daysBetween(last, today()) : null;
   const where = !c.start_date ? 'Нет даты старта' : !pp.started ? `Старт ${fmtDay(c.start_date)}` : pp.finished ? '12 недель пройдено' : `Неделя ${pp.week} из ${WEEKS}`;
+  const game = last ? levelOfClient(c) : null;
   const when = since === null ? ['Тренировок ещё не было', 'ещё не было'] : since === 0 ? ['Последняя тренировка сегодня', 'сегодня']
     : since === 1 ? ['Последняя тренировка вчера', 'вчера'] : [`Последняя тренировка ${since} дн. назад`, `${since} дн. назад`];
   return h('section', { class: 'sum', 'aria-label': 'Сводка' },
@@ -1545,7 +1666,8 @@ function journalSummary(c) {
       pp.weeks.some((w) => w.unload) ? h('p', { class: 'arc__key', text: 'Узкие деления: разгрузка' }) : null,
       pp.due ? sig('checkCircle', `${pp.done} из ${pp.due} ${ofWorkouts(pp.due)} по плану`, `${pp.done} из ${pp.due} ${ofWorkouts(pp.due)}`, 'sum__done') : null),
     h('div', { class: 'sum__foot' },
-      h('div', { class: 'sum__sub sum__facts' }, sig('clock', when[0], when[1]), selfLogs(c) ? sig('phone', 'Отмечает сам по ссылке', 'отмечает сам') : null),
+      h('div', { class: 'sum__sub sum__facts' }, sig('clock', when[0], when[1]), selfLogs(c) ? sig('phone', 'Отмечает сам по ссылке', 'отмечает сам') : null,
+        game ? sig('level', `Уровень ${game.level}: ${pointsText(game.points)}, ${leftText(game)}`, `уровень ${game.level}`) : null),
       h('button', { type: 'button', class: 'btn sum__btn', 'aria-label': 'Записать тренировку', onclick: () => { delete S.logSel[c.id]?.from; S.tab[c.id] = 'log'; render(); } }, icon('plus'), 'Записать')));
 }
 
@@ -1688,7 +1810,7 @@ async function shareSheet(c, btn) {
   }
   const url = `${SHARE_ORIGIN}/c/${cur.share_token}`;
   sheet('Ссылка для клиента', h('div', { class: 'meso-box' },
-    h('p', { class: 'muted', style: 'margin:0', text: 'По ссылке клиент видит тренировку на сегодня, программу на неделю и путь к цели. Анкеты, FMS и твоих заметок там нет. Правки в программе он увидит по этой же ссылке.' }),
+    h('p', { class: 'muted', style: 'margin:0', text: 'По ссылке клиент видит тренировку на сегодня, программу на неделю и «Путь»: цель, рекорды, уровень и вызов недели. Анкеты, FMS и твоих заметок там нет. Правки в программе он увидит по этой же ссылке.' }),
     !ready ? h('p', { class: 'flow-warn', text: 'Программа пока пустая: клиент откроет ссылку и ничего не увидит. Сначала добавь упражнения во вкладке «Программа».' })
       : blank ? h('p', { class: 'flow-warn', text: `Строки «${PICK_NAME}» клиент не увидит, сейчас их ${blank}.` }) : null,
     parqStatus(cur.parq, cur.med_clearance).tone === 'bad' ? h('p', { class: 'flow-warn', text: 'В анкете есть ответ «Да», а допуск врача не отмечен. Получи допуск до того, как клиент начнёт тренироваться.' }) : null,

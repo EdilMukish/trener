@@ -113,6 +113,12 @@ export function recordNote(row, week, client, scheme, saved, before) {
 }
 
 // ---------- Недели и серия ----------
+// Сколько тренировок в неделе по программе: число из схемы, дни или то, что собрано. built — собрано ли что-нибудь.
+export function weeklyPlan(client, scheme, rows, week) {
+  const info = mesoInfo(client, scheme, mesoOf(week)), built = workoutsWithRows(rows, mesoOf(week)).length;
+  return { plan: Number(info.per_week) || parseDays(info.days).length || built, built: built > 0 };
+}
+
 // Неделя засчитана, когда сделана хотя бы половина плана, например две тренировки из трёх: правило 50–80% из справочника.
 // Лишние тренировки серию не ускоряют, разгрузочная неделя идёт наравне с обычной.
 export function pathWeeks(client, scheme, rows, logs, today = new Date()) {
@@ -120,12 +126,11 @@ export function pathWeeks(client, scheme, rows, logs, today = new Date()) {
   for (const l of logs.filter(inCycle(client))) done.set(l.week, (done.get(l.week) || new Set()).add(`${l.date}|${l.workout}`));
   const first = Math.min(WEEKS + 1, ...done.keys());
   return Array.from({ length: WEEKS }, (_, i) => {
-    const week = i + 1, info = mesoInfo(client, scheme, mesoOf(week)), wos = workoutsWithRows(rows, mesoOf(week)).length;
-    const plan = Number(info.per_week) || parseDays(info.days).length || wos, need = Math.max(1, Math.ceil(plan / 2));
+    const week = i + 1, { plan, built } = weeklyPlan(client, scheme, rows, week), need = Math.max(1, Math.ceil(plan / 2));
     const now = wi.started && !wi.finished && week === wi.week, past = wi.started && (wi.finished || week < wi.week);
     const fact = done.get(week)?.size || 0, ok = (now || past) && fact >= need;
     // Пока записей нет совсем или на блок не было программы, пустая неделя не пропуск.
-    const state = now ? 'now' : !past ? 'next' : ok ? 'done' : fact ? 'part' : wos && week > first ? 'miss' : 'blank';
+    const state = now ? 'now' : !past ? 'next' : ok ? 'done' : fact ? 'part' : built && week > first ? 'miss' : 'blank';
     return { week, plan, need, fact, ok, state };
   });
 }

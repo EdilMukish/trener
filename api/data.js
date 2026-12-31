@@ -1,6 +1,8 @@
 // POST /api/data — всё, что делает тренер. Вход по паролю (заголовок x-app-password).
+import { randomUUID } from 'node:crypto';
 import { send, fail, checkPassword, readBody, sb, sbAll, ensureSeed, token, HttpError } from './_lib.js';
 import { trainerContact } from '../logic.js';
+import { TEAM_MIN, TEAM_MAX } from '../game.js';
 
 // Какие поля можно менять в каждой таблице.
 const TABLES = {
@@ -14,6 +16,8 @@ const TABLES = {
 };
 
 const UUID = /^[0-9a-f-]{36}$/i;
+// Из снимка прошлого цикла берём только то, по чему считается план недели.
+const CYCLE_FIELDS = 'n,start_date:snapshot->>start_date,scheme_id:snapshot->>scheme_id,meso:snapshot->meso';
 
 function pick(table, row) {
   const cols = TABLES[table];
@@ -36,7 +40,7 @@ export default async function handler(req, res) {
 
     if (op === 'load') {
       await ensureSeed();
-      const [clients, schemes, exercises, warmups, plan_rows, logs, measurements] = await Promise.all([
+      const [clients, schemes, exercises, warmups, plan_rows, logs, measurements, cycles] = await Promise.all([
         sbAll('clients?select=*&order=name.asc,id.asc'),
         sb('schemes?select=*&order=ord.asc'),
         sb('exercises?select=*&order=ord.asc,name.asc'),
@@ -44,10 +48,12 @@ export default async function handler(req, res) {
         sbAll('plan_rows?select=*&order=ord.asc,id.asc'),
         sbAll('logs?select=*&order=date.desc,id.asc'),
         sbAll('measurements?select=*&order=date.asc,id.asc'),
+        // Прошлые циклы нужны только для уровня клиента: без них кабинет открывается, план недели берётся из записей.
+        sb(`cycles?select=client_id,${CYCLE_FIELDS}`).catch(() => []),
       ]);
       // Таблицы настроек нет, пока не выполнен новый schema.sql: кабинет должен открываться и так.
       const settings = await sb('settings?select=contact').then((r) => ({ contact: r[0]?.contact || '' }), (e) => { if (/нет таблиц/.test(e.message)) return null; throw e; });
-      return send(res, 200, { clients, schemes, exercises, warmups, plan_rows, logs, measurements, settings });
+      return send(res, 200, { clients, schemes, exercises, warmups, plan_rows, logs, measurements, cycles, settings });
     }
 
     if (op === 'save') {
@@ -109,6 +115,25 @@ export default async function handler(req, res) {
       if (contact === null) throw new HttpError(400, 'Впиши телефон или @имя в Telegram');
       await sb('settings?on_conflict=id', { method: 'POST', body: JSON.stringify({ id: 1, contact: contact || null }), headers: { Prefer: 'return=representation,resolution=merge-duplicates' } });
       return send(res, 200, { settings: { contact } });
+    }
+
+    // Мини-группа для вызова недели. ids — кто в ней теперь, пустой список распускает группу.
+    // Номер группы придумывает кабинет: повтор после обрыва связи попадает в неё же, а не заводит вторую.
+    if (op === 'team') {
+      const ids = [...new Set((Array.isArray(body.ids) ? body.ids : []).map(idOf))], group = body.team ? idOf(body.team) : randomUUID();
+      const patch = (who, data) => sb(`clients?${who}`, { method: 'PATCH', body: JSON.stringify(data) });
+      const out = { team: null, team_ok: null };
+      if (!ids.length) return send(res, 200, { team: null, rows: await patch(`team=eq.${group}`, out) });
+      if (ids.length < TEAM_MIN || ids.length > TEAM_MAX) throw new HttpError(400, 'В группе должно быть двое или трое');
+      const found = await sb(`clients?id=in.(${ids.join(',')})&select=*`);
+      if (found.length !== ids.length || found.some((c) => c.archived)) throw new HttpError(409, 'Кого-то из участников уже нет среди клиентов. Обнови страницу.');
+      // Кто согласился раньше, у того дата прежняя. Новичку нужно своё согласие: группа для него другая.
+      const joined = found.filter((c) => c.team !== group || !c.team_ok).map((c) => c.id);
+      if (joined.length && body.agreed !== true) throw new HttpError(400, 'Сначала получи согласие новых участников');
+      const day = /^\d{4}-\d{2}-\d{2}$/.test(String(body.day || '')) ? body.day : new Date().toISOString().slice(0, 10);
+      const rows = await patch(`team=eq.${group}&id=not.in.(${ids.join(',')})`, out);
+      if (joined.length) rows.push(...await patch(`id=in.(${joined.join(',')})`, { team: group, team_ok: day }));
+      return send(res, 200, { team: group, rows });
     }
 
     // Ссылка для клиента: создать или выпустить новую (старая перестанет работать).

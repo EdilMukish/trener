@@ -2,9 +2,10 @@
 // GET: программа, недели и недавние результаты (без анкеты и данных о здоровье).
 // POST: клиент, который тренируется не в зале, сам отмечает результаты своей тренировки.
 import { send, fail, sb, sbAll, readBody, HttpError } from './_lib.js';
-import { activeFlags, selfLogs, FOOD_NUMBERS } from '../logic.js';
+import { activeFlags, selfLogs, isPlaceholder, isoDate, addDays, FOOD_NUMBERS } from '../logic.js';
 import { allPrep } from '../prep.js';
 import { goalOf, goalPoints, bestSets } from '../path.js';
+import { pastTally, challenge, mondayOf, mateNames, TEAM_MIN } from '../game.js';
 
 const UUID = /^[0-9a-f-]{36}$/i;
 // Что из карточки нужно странице клиента: анкета и здоровье наружу не уходят.
@@ -19,8 +20,27 @@ async function clientByToken(k) {
   if (!/^[A-Za-z0-9_-]{16,64}$/.test(k)) throw new HttpError(404, 'Ссылка не найдена или больше не работает. Попросите у тренера новую.');
   const found = await sb(`clients?share_token=eq.${k}&archived=is.false&select=*`);
   if (!found[0]) throw new HttpError(404, 'Ссылка не найдена или больше не работает. Попросите у тренера новую.');
-  // Нужны только здесь и в ответ клиенту не попадают: flags для разминки, вес из анкеты для цели по весу.
-  return { ...only(CLIENT_FIELDS)(found[0]), flags: activeFlags(found[0]), anketaWeight: found[0].weight };
+  // Нужны только здесь и в ответ клиенту не попадают: flags для разминки, вес из анкеты для цели по весу, номер группы.
+  const c = found[0];
+  return { ...only(CLIENT_FIELDS)(c), flags: activeFlags(c), anketaWeight: c.weight, team: c.team_ok ? c.team : null };
+}
+
+// Вызов недели: у каждого участника только имя, сколько тренировок сделано и сколько в плане.
+// Номера, ссылки, фамилии, веса, упражнения и здоровье других наружу не уходят.
+async function teamWeek(c, today) {
+  if (!c.team) return null;
+  const found = await sb(`clients?team=eq.${c.team}&team_ok=not.is.null&archived=is.false&select=id,name,start_date,scheme_id,meso,team_ok&order=name.asc,id.asc`);
+  if (found.length < TEAM_MIN) return null;
+  const who = `client_id=in.(${found.map((x) => x.id).join(',')})`;
+  const [schemes, rows, logs] = await Promise.all([
+    sb('schemes?select=id,meso'),
+    sb(`plan_rows?${who}&select=client_id,meso,workout,name`),
+    sb(`logs?${who}&date=gte.${isoDate(addDays(mondayOf(today), -7))}&select=client_id,date,workout`),
+  ]);
+  const own = (list, id) => list.filter((x) => x.client_id === id);
+  const t = challenge(found.map((x) => ({ client: x, scheme: schemes.find((s) => s.id === x.scheme_id), rows: own(rows, x.id).filter((r) => !isPlaceholder(r)), logs: own(logs, x.id) })), today);
+  const names = mateNames(found.map((x) => x.name));
+  return { from: t.from, last: t.last, mates: t.mates.map((m, i) => ({ name: names[i], me: found[i].id === c.id, done: m.done, plan: m.plan })) };
 }
 
 function isoDaysAgo(n) {
@@ -81,26 +101,33 @@ export default async function handler(req, res) {
 
     const c = await clientByToken(String(url.searchParams.get('k') || ''));
     const goal = goalOf(c);
-    // Серия и карта недель считаются с начала программы, а она может идти дольше двух месяцев.
-    const from = [isoDaysAgo(60), c.start_date || ''].filter(Boolean).sort()[0];
-    const [schemes, rows, logs, older, measured] = await Promise.all([
-      c.scheme_id ? sb(`schemes?id=eq.${c.scheme_id}&select=meso,unload_weeks`) : [],
+    // Серия, карта недель и очки считаются по всему нынешнему циклу, даже если дату старта потом передвинули.
+    // Поля cycle нет, пока не выполнен новый schema.sql: тогда берём записи только по дате.
+    const from = [isoDaysAgo(60), c.start_date || ''].filter(Boolean).sort()[0], n = c.cycle;
+    // Сегодня по часам клиента: сервер живёт по UTC и в понедельник ночью показал бы прошлую неделю.
+    const day = String(url.searchParams.get('d') || ''), near = /^\d{4}-\d{2}-\d{2}$/.test(day) && day >= isoDaysAgo(1) && day <= isoDaysAgo(-1);
+    const [schemes, rows, logs, older, measured, cycles, team] = await Promise.all([
+      n > 1 ? sb('schemes?select=id,meso,unload_weeks') : c.scheme_id ? sb(`schemes?id=eq.${c.scheme_id}&select=id,meso,unload_weeks`) : [],
       sb(`plan_rows?client_id=eq.${c.id}&select=id,meso,workout,block,ord,exercise_id,name,sets,reps,tempo,rest,loads,note&order=ord.asc`),
-      sb(`logs?client_id=eq.${c.id}&date=gte.${from}&select=*&order=date.desc`),
+      sb(`logs?client_id=eq.${c.id}&${n ? `or=(date.gte.${from},cycle.eq.${n})` : `date=gte.${from}`}&select=*&order=date.desc`),
       // Рекорд сравниваем со всей историей, но клиенту уходят только лучшие прежние подходы.
-      sbAll(`logs?client_id=eq.${c.id}&date=lt.${from}&select=name,date,weight,reps,rir,pain&order=date.asc,id.asc`),
+      n === 1 ? [] : sbAll(`logs?client_id=eq.${c.id}&date=lt.${from}${n ? `&cycle=neq.${n}` : ''}&select=name,date,weight,reps,rir,pain${n ? ',week,workout,cycle' : ''}&order=date.asc,id.asc`),
       // Замеры клиент видит, только когда по ним поставлена цель, и только эту цифру.
       ['weight', 'waist'].includes(goal?.kind) ? sb(`measurements?client_id=eq.${c.id}&select=date,${goal.kind}&order=date.asc`) : [],
+      n > 1 ? sb(`cycles?client_id=eq.${c.id}&select=n,start_date:snapshot->>start_date,scheme_id:snapshot->>scheme_id,meso:snapshot->meso`).catch(() => []) : [],
+      // Группа не загрузилась: своя программа важнее, страница открывается без вызова.
+      teamWeek(c, near ? day : isoDaysAgo(0)).catch((e) => { console.error('Вызов недели не загрузился:', e.message); return null; }),
     ]);
+    const scheme = schemes.find((s) => s.id === c.scheme_id);
     const contact = await sb('settings?select=contact').then((r) => r[0]?.contact, () => null); // не задан или таблицы ещё нет
     const exIds = [...new Set(rows.map((r) => r.exercise_id).filter(Boolean))];
     const ex = exIds.length ? await sb(`exercises?id=in.(${exIds.join(',')})&select=id,video,pattern,equipment`) : [];
     const video = Object.fromEntries(ex.filter((e) => e.video).map((e) => [e.id, e.video]));
     const exById = Object.fromEntries(ex.map((e) => [e.id, e]));
-    const { id, scheme_id, name, flags, anketaWeight, ...client } = c;
+    const { id, scheme_id, name, flags, anketaWeight, team: _team, ...client } = c;
     send(res, 200, {
       client: { ...client, target: goal, nutrition: only(FOOD_FIELDS)(client.nutrition || {}), first_name: String(name || '').split(/\s+/)[0], self_log: selfLogs(c) },
-      scheme: schemes[0] || null,
+      scheme: scheme ? { meso: scheme.meso, unload_weeks: scheme.unload_weeks } : null,
       rows: rows.map(({ exercise_id, ...r }) => ({ ...r, video: video[exercise_id] || null })),
       prep: allPrep(c, rows, flags, (r) => exById[r.exercise_id]),
       // Телефон или @имя тренера для кнопки «Написать тренеру». Не задано — клиент сам выберет чат.
@@ -108,6 +135,8 @@ export default async function handler(req, res) {
       logs: logs.map(only(LOG_FIELDS)),
       past: bestSets(older).map(only(PAST_FIELDS)),
       points: goalPoints(goal, measured, anketaWeight),
+      base: pastTally({ client: c, schemes, logs: [...older, ...logs], cycles }), // очки и значки прошлых циклов, только числа
+      team,
     });
   } catch (e) {
     fail(res, e);
