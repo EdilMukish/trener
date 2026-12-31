@@ -6,7 +6,7 @@ import {
 import { demoShare } from './demo.js';
 import { runTour } from './tour.js';
 import { smooth } from './motion.js';
-import { arcSvg } from './arc.js';
+import { wheelFields } from './wheel.js';
 import { nameEn, nameRu, youtubeSearch } from './names-en.js';
 // iOS Safari включает :active только если на странице есть touchstart
 document.addEventListener('touchstart', () => {}, { passive: true });
@@ -121,6 +121,13 @@ function dateField(c, now) {
 const curLogs = () => (S.data.logs || []).filter(inCycle(S.data.client));
 const cKey = () => `trainee.cdraft.${token}.${logDay()}`;
 const cKeep = () => draftPut(cKey(), S.drafts);
+// На выбранной вручную тренировке что-то вписано и не отправлено: тогда её не меняем под рукой.
+const unsent = () => (S.data.rows || []).some((r) => {
+  const d = r.workout === S.pick && S.drafts[r.id];
+  if (!d) return false;
+  const was = (S.data.logs || []).find((l) => l.plan_row_id === r.id && l.date === logDay());
+  return ['weight', 'reps', 'rir', 'pain', 'comment'].some((k) => String(d[k] ?? '') !== String(was?.[k] ?? ''));
+});
 
 // ---------- Клавиатура ----------
 // После перерисовки фокус остаётся на «той же» кнопке, а не улетает в начало страницы.
@@ -183,7 +190,7 @@ function paint() {
   const now = new Date();
   const wi = weekInfo(c.start_date, now);
   const tabs = tabKeys(h('nav', { class: 'tabs', role: 'tablist', 'aria-label': 'Программа' },
-    [['today', 'Сегодня'], ['week', 'Неделя']].map(([id, t]) => h('button', { class: `tab${S.tab === id ? ' is-active' : ''}`, role: 'tab', text: t, onclick: () => { S.tab = id; render(true); } }))));
+    [['today', 'Сегодня'], ['week', 'Неделя']].map(([id, t]) => h('button', { class: `tab${S.tab === id ? ' is-active' : ''}`, role: 'tab', text: t, onclick: () => { S.tab = id; if (id === 'today' && !unsent()) S.pick = null; render(true); } }))));
   const fk = focusKey(root);
 
   let body;
@@ -196,25 +203,12 @@ function paint() {
   root.replaceChildren(...[
     h('div', { class: 'top' }, h('div', { class: 'mark' }, h('span', { class: 'mark__lanes', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), 'trainee')),
     h('h1', { class: 'cl__hello', text: `Привет, ${c.first_name}` }),
-    c.start_date ? weekArc(c, scheme, wi) : null,
+    // До старта и после двенадцатой недели об этом говорит сам экран ниже.
+    c.start_date && wi.started && !wi.finished ? h('p', { class: 'cl__week', text: `Неделя ${wi.week} из ${WEEKS}` }) : null,
     tabs, body,
     ready ? h('button', { class: 'btn btn--ghost btn--small tour-again', text: 'Как пользоваться', onclick: startIntro }) : null].filter(Boolean));
   restoreFocus(root, fk);
   if (ready && !touring && !introSeen() && !(S.data.logs || []).length && root.querySelector('.ex-card')) startIntro();
-}
-
-// Дуга из 12 недель: пройденные, текущая и разгрузочные.
-function weekArc(c, scheme, wi) {
-  const segs = Array.from({ length: WEEKS }, (_, i) => {
-    const w = i + 1;
-    const state = !wi.started ? 'next' : !wi.finished && w === wi.week ? 'now' : wi.finished || w < wi.week ? 'full' : 'next';
-    return { t: i / 11, state, brk: i % 4 === 0, thin: weekMeta(c, scheme, w).type === 'Разгрузка' };
-  });
-  const text = !wi.started ? 'Скоро старт' : wi.finished ? 'Цикл пройден' : null;
-  return h('div', { class: 'cl__lane' },
-    h('div', { class: 'arc' }, arcSvg(segs, text || `Неделя ${wi.week} из ${WEEKS}`),
-      h('div', { class: 'arc__in', 'aria-hidden': 'true' }, text ? h('b', { class: 'is-text', text }) : [h('b', { text: wi.week }), h('span', { text: `неделя из ${WEEKS}` })])),
-    segs.some((x) => x.thin) ? h('p', { class: 'arc__key', text: 'Узкие деления: разгрузка' }) : null);
 }
 
 // Названия тренировок без кодов «T1»: клиент их не знает.
@@ -250,16 +244,22 @@ function logFields(r, p, logWeek, c, scheme) {
   const box = (key, label, ph) => {
     const isWhole = key === 'rir' || key === 'pain';
     return h('label', {}, h('span', { class: 'prow__lbl', text: label }),
-      h('input', { class: 'input num', inputmode: isWhole ? 'numeric' : 'decimal', value: d[key], placeholder: ph ?? '', 'data-whole': isWhole, 'data-one': !isWhole, onblur: (e) => (isWhole ? checkWhole : checkOne)(e.target), oninput: (e) => { clearInvalid(e.target); missing?.remove(); d[key] = e.target.value.replace(',', '.'); upd(); cKeep(); } }));
+      h('input', { class: 'input num', 'data-num': key, inputmode: isWhole ? 'numeric' : 'decimal', value: d[key], placeholder: ph ?? '', 'data-whole': isWhole, 'data-one': !isWhole, onblur: (e) => (isWhole ? checkWhole : checkOne)(e.target), oninput: (e) => { clearInvalid(e.target); missing?.remove(); d[key] = e.target.value.replace(',', '.'); upd(); cKeep(); } }));
   };
   upd();
-  return h('div', { style: 'margin-top:12px;display:grid;gap:8px' },
+  const fields = h('div', { style: 'margin-top:12px;display:grid;gap:8px' },
     prev ? h('div', { class: 'small muted num', text: `Прошлый раз ${fmtDay(prev.date)}: ${fmtWeight(prev.weight)} × ${prev.reps ?? '—'}, запас ${prev.rir ?? '—'}` }) : null,
     missing,
     h('div', { class: 'small muted', text: 'Лучший подход' }),
     h('div', { class: 'lrow__inputs' }, box('weight', 'Вес, кг', p.weight ?? ''), box('reps', repsUnit(p.reps), targetReps(p.reps) ?? ''), box('rir', 'Запас'), box('pain', 'Боль 0–10')),
     h('label', {}, h('span', { class: 'prow__lbl', text: 'Как прошло, по желанию' }), h('input', { class: 'input', value: d.comment, placeholder: 'Например: легко, колено не болело', oninput: (e) => { d.comment = e.target.value; cKeep(); } })),
     hintEl, askEl);
+  wheelFields(r.name, [
+    { kind: 'weight', label: 'Вес, кг', suggest: p.weight ?? prev?.weight, from: (p.weight ?? null) === null ? 'прошлый раз' : 'по плану' },
+    { kind: 'reps', label: repsUnit(p.reps), suggest: targetReps(p.reps), from: 'по плану' },
+    { kind: 'rir', label: 'Запас' }, { kind: 'pain', label: 'Боль 0–10' },
+  ].map((f) => ({ ...f, el: fields.querySelector(`[data-num="${f.kind}"]`) })));
+  return fields;
 }
 
 // «Запас» и «Боль» в базе целые числа: про дробь говорим у поля, а не после отправки.
@@ -412,6 +412,14 @@ function wuList(items) {
 // Программа на этот мезоцикл ещё не составлена.
 const preparing = () => h('div', { class: 'empty', text: 'Тренер готовит следующий блок. Загляните позже.' });
 
+// Для того, кто отмечает сам: записать не ту тренировку, что по очереди. Остальным хватает вкладки «Неделя».
+const otherWorkout = (wos, current) => h('details', { class: 'other-wo' },
+  h('summary', { text: 'Другая тренировка' }),
+  h('div', { class: 'row' }, wos.filter((w) => w !== current).map((w) => h('button', { type: 'button', class: 'btn btn--small', text: woName(w), onclick: (e) => {
+    S.pick = w; render(true);
+    if (!e.detail) root.querySelector('.other-wo > summary')?.focus(); // с клавиатуры фокус не теряется
+  } }))));
+
 function viewToday(c, scheme, rows, now) {
   const tp = todayPlan(c, scheme, rows, now);
   // За прошлый день показываем план той недели и ту тренировку, что стояла тогда в очереди.
@@ -439,10 +447,8 @@ function viewToday(c, scheme, rows, now) {
   else head = woName(workout);
 
   return h('div', {},
-    h('div', { class: 'row', style: 'margin-bottom:8px' },
-      h('span', { class: 'muted small', text: 'Тренировка' }),
-      h('div', { class: 'seg' }, wos.map((w) => h('button', { class: w === workout ? 'is-active' : '', text: w.replace(/^T/, ''), 'aria-label': woName(w), 'aria-pressed': String(w === workout), onclick: () => { S.pick = w; render(true); } })))),
     h('h2', { class: 'h2', style: 'margin:8px 0 8px;text-transform:none', text: head }),
+    c.self_log && wos.length > 1 ? otherWorkout(wos, workout) : null,
     h('div', { class: 'row', style: 'margin-bottom:8px' },
       chip(placeOf(c, meso, workout)),
       info.rir ? chip(`Запас ${info.rir} повт.`, 'muted') : null,

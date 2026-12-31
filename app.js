@@ -11,9 +11,10 @@ import { demoApi } from './demo.js';
 import { runTour } from './tour.js';
 import { smooth, fadeIn } from './motion.js';
 import { arcSvg, spectrum } from './arc.js';
+import { wheelFields } from './wheel.js';
 import { nameEn, nameRu, youtubeSearch, nameHas, norm } from './names-en.js';
 
-const APP_VERSION = 'v69'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v70'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -866,7 +867,7 @@ function pager(total, page, per, onPage) {
 function openDay(c, week, record) {
   delete S.meso[c.id];
   if (!record) S.tab[c.id] = 'history';
-  else { S.tab[c.id] = 'log'; S.logSel[c.id] = { week, workout: null, date: isoDate(today()) }; }
+  else { S.tab[c.id] = 'log'; S.logSel[c.id] = { week, workout: null, date: isoDate(today()), from: 'home' }; }
   go(`#/c/${c.id}`);
 }
 
@@ -1540,7 +1541,7 @@ function journalSummary(c) {
       pp.due ? sig('checkCircle', `${pp.done} из ${pp.due} ${ofWorkouts(pp.due)} по плану`, `${pp.done} из ${pp.due} ${ofWorkouts(pp.due)}`, 'sum__done') : null),
     h('div', { class: 'sum__foot' },
       h('div', { class: 'sum__sub sum__facts' }, sig('clock', when[0], when[1]), selfLogs(c) ? sig('phone', 'Отмечает сам по ссылке', 'отмечает сам') : null),
-      h('button', { type: 'button', class: 'btn sum__btn', 'aria-label': 'Записать тренировку', onclick: () => { S.tab[c.id] = 'log'; render(); } }, icon('plus'), 'Записать')));
+      h('button', { type: 'button', class: 'btn sum__btn', 'aria-label': 'Записать тренировку', onclick: () => { delete S.logSel[c.id]?.from; S.tab[c.id] = 'log'; render(); } }, icon('plus'), 'Записать')));
 }
 
 // Боль 4+ за две недели — сразу под сводкой, с заменой упражнения в одно нажатие.
@@ -1746,7 +1747,12 @@ function tabLog(c) {
   const offerAll = () => { allBtn.style.visibility = fillers.some((f) => f.empty().length) ? '' : 'hidden'; };
   const dKey = `trener.draft.${c.id}.${sel.date}`;
   const stored = draftGet(dKey);
-  const keep = () => draftPut(dKey, Object.fromEntries([...draftAll.entries()].map(([id, d]) => [id, { weight: d.weight, reps: d.reps, rir: d.rir, pain: d.pain, comment: d.comment }])));
+  // В черновик идёт только то, что отличается от записанного, иначе форма пишет о несохранённом вводе на пустом месте.
+  const keep = () => draftPut(dKey, Object.fromEntries([...draftAll.entries()].flatMap(([id, d]) => {
+    const row = { weight: d.weight, reps: d.reps, rir: d.rir, pain: d.pain, comment: d.comment };
+    const was = logs.find((l) => l.plan_row_id === id && l.date === sel.date);
+    return Object.entries(row).some(([k, v]) => String(v ?? '') !== String(was?.[k] ?? '')) ? [[id, row]] : [];
+  })));
   // все упражнения дня (из любой тренировки), чтобы смена Т1/Т2 не стирала чужой черновик
   const draftAll = new Map(Object.entries(stored?.rows || {}));
 
@@ -1823,6 +1829,11 @@ function tabLog(c) {
       h('label', {}, h('span', { class: 'prow__lbl', text: 'Комментарий' }), h('input', { class: 'input', value: d.comment, placeholder: 'Например: последний подход тяжело', oninput: (e) => { d.comment = e.target.value; keep(); } })),
       hintEl, actEl);
     offer();
+    wheelFields(r.name, [
+      { kind: 'weight', label: 'Вес, кг', suggest: p.weight ?? prev?.weight, from: (p.weight ?? null) === null ? 'прошлый раз' : 'по плану' },
+      { kind: 'reps', label: repsUnit(p.reps), suggest: targetReps(p.reps), from: 'по плану' },
+      { kind: 'rir', label: 'Запас' }, { kind: 'pain', label: 'Боль 0–10' },
+    ].map((f) => ({ ...f, el: card.querySelector(`[data-num="${f.kind}"]`) })));
     return card;
   });
   offerAll();
@@ -1852,13 +1863,15 @@ function tabLog(c) {
       // Неполная запись не должна выглядеть полной: считаем по всем упражнениям дня и отмечаем пустые.
       const empty = list.filter((r) => !allLogsOf(c).some((l) => l.plan_row_id === r.id && l.date === sel.date)).map((r) => r.id);
       S.missing = empty.length ? { date: sel.date, ids: new Set(empty) } : null;
-      toast(empty.length ? `Сохранено ${list.length - empty.length} из ${list.length}. Пустые отмечены.` : 'Тренировка записана целиком');
-      render();
+      if (empty.length) return render(); // остаёмся дописывать: пустые отмечены, счёт над кнопками
+      leaveLog(c);
+      hud('Всё сохранено', `${c.name}, ${fmtDay(sel.date)}`);
     } catch (e) {
       showError(e);
     }
   };
 
+  const left = S.missing?.date === sel.date ? list.filter((r) => S.missing.ids.has(r.id)).length : 0;
   return h('div', {},
     controls,
     h('div', { class: 'row', style: 'margin:12px 0' },
@@ -1871,10 +1884,31 @@ function tabLog(c) {
       h('button', { class: 'btn btn--ghost btn--small', text: 'Сбросить ввод', onclick: () => { draftDrop(dKey); render(); } })) : null,
     list.length ? cards : emptyState(`В ${sel.workout || 'тренировке'} нет упражнений на МЦ${meso}`, 'Выбери другую тренировку выше или добавь упражнения в программе.', act('Открыть программу', () => { S.tab[c.id] = 'program'; S.meso[c.id] = meso; render(); }, true)),
     list.length ? h('div', { class: 'sticky-save sticky-save--log' },
+      left ? h('div', { class: 'saved-bar', role: 'status' },
+        h('span', {}, icon('check'), `Сохранено ${list.length - left} из ${list.length}, пустые отмечены`),
+        h('button', { type: 'button', class: 'btn btn--ghost btn--small', text: 'Закрыть', 'aria-label': 'Закрыть запись тренировки', onclick: () => { S.missing = null; leaveLog(c); } })) : null,
       allBtn,
       h('button', { class: 'btn btn--primary', text: 'Сохранить тренировку', onclick: (e) => saveAll(e.currentTarget) })) : null);
 }
 
+
+// Из записи возвращаемся туда, откуда пришли: на главную к списку «Сегодня» или в журнал клиента.
+function leaveLog(c) {
+  const home = S.logSel[c.id]?.from === 'home';
+  delete S.logSel[c.id];
+  S.tab[c.id] = 'history';
+  if (home) go('#/'); else render();
+}
+// Крупное подтверждение поверх экрана: само уходит и нажатиям не мешает.
+function hud(title, note) {
+  document.querySelector('.hud')?.remove();
+  const box = h('div', { class: 'hud', role: 'status' });
+  document.body.append(box);
+  // Текст кладём следующим кадром, чтобы его прочитал экранный диктор.
+  requestAnimationFrame(() => box.append(h('div', { class: 'hud__box' }, h('span', { class: 'hud__ic' }, icon('check')), h('b', { text: title }), h('span', { class: 'muted small', text: note }))));
+  setTimeout(() => box.classList.add('is-closing'), 1600);
+  setTimeout(() => box.remove(), 1800);
+}
 
 async function swapExercise(r, name) {
   const ex = exByName(name);
