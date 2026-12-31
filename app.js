@@ -11,10 +11,9 @@ import { demoApi } from './demo.js';
 import { runTour } from './tour.js';
 import { smooth, fadeIn } from './motion.js';
 import { arcSvg, spectrum } from './arc.js';
-import { wheelFields } from './wheel.js';
 import { nameEn, nameRu, youtubeSearch, nameHas, norm } from './names-en.js';
 
-const APP_VERSION = 'v70'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v71'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -1829,11 +1828,6 @@ function tabLog(c) {
       h('label', {}, h('span', { class: 'prow__lbl', text: 'Комментарий' }), h('input', { class: 'input', value: d.comment, placeholder: 'Например: последний подход тяжело', oninput: (e) => { d.comment = e.target.value; keep(); } })),
       hintEl, actEl);
     offer();
-    wheelFields(r.name, [
-      { kind: 'weight', label: 'Вес, кг', suggest: p.weight ?? prev?.weight, from: (p.weight ?? null) === null ? 'прошлый раз' : 'по плану' },
-      { kind: 'reps', label: repsUnit(p.reps), suggest: targetReps(p.reps), from: 'по плану' },
-      { kind: 'rir', label: 'Запас' }, { kind: 'pain', label: 'Боль 0–10' },
-    ].map((f) => ({ ...f, el: card.querySelector(`[data-num="${f.kind}"]`) })));
     return card;
   });
   offerAll();

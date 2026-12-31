@@ -1200,24 +1200,6 @@ body:has(> .tour) :is(.top, .demo-bar, .sheet) { view-transition-name: none !imp
   .cal, .confirm-row__text, .confirm-row__text ~ .btn, .ai-msg:last-child, .ai-opt { animation-duration: var(--motion-100); }
 }
 
-/* ---------- Колесо выбора чисел (сенсорные экраны) ---------- */
-.input[aria-haspopup='dialog'] { cursor: pointer; }
-.wheel { gap: 8px; }
-.wheel__head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; }
-.wheel__head .btn { min-height: 44px; }
-.wheel__title { margin: 0; font: 600 16px/1.25 var(--font); text-align: center; text-wrap: balance; }
-.wheel__labels, .wheel__cols { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
-.wheel__labels > div { display: grid; justify-items: center; align-content: start; text-align: center; font-size: 14px; line-height: 1.25; }
-.wheel__labels small { font-size: 12px; color: var(--muted); }
-.wheel__cols { position: relative; }
-.wheel__band { position: absolute; inset: 88px 0 auto; height: 44px; border-radius: 12px; background: var(--pit); }
-.wheel__col { position: relative; height: 220px; overflow-y: auto; scroll-snap-type: y mandatory; overscroll-behavior: contain; scrollbar-width: none; perspective: 500px; border-radius: 12px; }
-.wheel__col::-webkit-scrollbar { display: none; }
-.wheel__col::before, .wheel__col::after { content: ''; display: block; height: 88px; }
-.wheel__item { display: grid; place-items: center; height: 44px; scroll-snap-align: center; font-size: 22px; font-variant-numeric: tabular-nums; color: var(--muted); opacity: .2; cursor: pointer; }
-.wheel__item.is-on { color: var(--ink); font-weight: 600; }
-.wheel__type { justify-self: center; min-height: 44px; }
-
 /* ---------- «Сохранено» ---------- */
 .hud { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 24px; pointer-events: none; }
 .hud__box { display: grid; justify-items: center; gap: 8px; min-width: 224px; padding: 24px 32px; border-radius: var(--radius-l); background: var(--surface); box-shadow: var(--lift); text-align: center; transition: opacity var(--motion-200) var(--ease-out), transform var(--motion-200) var(--ease-out); }

@@ -1,12 +1,11 @@
 // Страница клиента: неделя и тренировка на сегодня. Только чтение.
 import {
   WEEKS, isoDate, fmtDay, toDate, weekInfo, mesoOf, wimOf, mesoInfo, weekMeta, planFor, fmtWeight,
-  weekPlan, trainingDays, nextWorkout, addDays, rowsFor, workoutsWithRows, dayName, weekday, weekStart, placeOf, targetReps, weightHint, isPlaceholder, inCycle, repsUnit,
+  weekPlan, trainingDays, nextWorkout, addDays, rowsFor, workoutsWithRows, dayName, weekday, placeOf, targetReps, weightHint, isPlaceholder, inCycle, repsUnit,
 } from './logic.js';
 import { demoShare } from './demo.js';
 import { runTour } from './tour.js';
 import { smooth } from './motion.js';
-import { wheelFields } from './wheel.js';
 import { nameEn, nameRu, youtubeSearch } from './names-en.js';
 // iOS Safari включает :active только если на странице есть touchstart
 document.addEventListener('touchstart', () => {}, { passive: true });
@@ -14,7 +13,7 @@ document.addEventListener('touchstart', () => {}, { passive: true });
 const root = document.getElementById('cl');
 const token = (location.pathname.match(/^\/c\/([A-Za-z0-9_-]+)/) || [])[1] || new URLSearchParams(location.search).get('k') || '';
 // date — за какой день клиент отмечает тренировку; null значит сегодня.
-const S = { tab: 'today', pick: null, date: null, weekView: null, data: null, drafts: {}, planWeight: {}, saving: false };
+const S = { tab: 'today', pick: null, date: null, data: null, drafts: {}, planWeight: {}, saving: false };
 
 function h(tag, props, ...kids) {
   const el = document.createElement(tag);
@@ -244,22 +243,16 @@ function logFields(r, p, logWeek, c, scheme) {
   const box = (key, label, ph) => {
     const isWhole = key === 'rir' || key === 'pain';
     return h('label', {}, h('span', { class: 'prow__lbl', text: label }),
-      h('input', { class: 'input num', 'data-num': key, inputmode: isWhole ? 'numeric' : 'decimal', value: d[key], placeholder: ph ?? '', 'data-whole': isWhole, 'data-one': !isWhole, onblur: (e) => (isWhole ? checkWhole : checkOne)(e.target), oninput: (e) => { clearInvalid(e.target); missing?.remove(); d[key] = e.target.value.replace(',', '.'); upd(); cKeep(); } }));
+      h('input', { class: 'input num', inputmode: isWhole ? 'numeric' : 'decimal', value: d[key], placeholder: ph ?? '', 'data-whole': isWhole, 'data-one': !isWhole, onblur: (e) => (isWhole ? checkWhole : checkOne)(e.target), oninput: (e) => { clearInvalid(e.target); missing?.remove(); d[key] = e.target.value.replace(',', '.'); upd(); cKeep(); } }));
   };
   upd();
-  const fields = h('div', { style: 'margin-top:12px;display:grid;gap:8px' },
+  return h('div', { style: 'margin-top:12px;display:grid;gap:8px' },
     prev ? h('div', { class: 'small muted num', text: `Прошлый раз ${fmtDay(prev.date)}: ${fmtWeight(prev.weight)} × ${prev.reps ?? '—'}, запас ${prev.rir ?? '—'}` }) : null,
     missing,
     h('div', { class: 'small muted', text: 'Лучший подход' }),
     h('div', { class: 'lrow__inputs' }, box('weight', 'Вес, кг', p.weight ?? ''), box('reps', repsUnit(p.reps), targetReps(p.reps) ?? ''), box('rir', 'Запас'), box('pain', 'Боль 0–10')),
     h('label', {}, h('span', { class: 'prow__lbl', text: 'Как прошло, по желанию' }), h('input', { class: 'input', value: d.comment, placeholder: 'Например: легко, колено не болело', oninput: (e) => { d.comment = e.target.value; cKeep(); } })),
     hintEl, askEl);
-  wheelFields(r.name, [
-    { kind: 'weight', label: 'Вес, кг', suggest: p.weight ?? prev?.weight, from: (p.weight ?? null) === null ? 'прошлый раз' : 'по плану' },
-    { kind: 'reps', label: repsUnit(p.reps), suggest: targetReps(p.reps), from: 'по плану' },
-    { kind: 'rir', label: 'Запас' }, { kind: 'pain', label: 'Боль 0–10' },
-  ].map((f) => ({ ...f, el: fields.querySelector(`[data-num="${f.kind}"]`) })));
-  return fields;
 }
 
 // «Запас» и «Боль» в базе целые числа: про дробь говорим у поля, а не после отправки.
@@ -471,7 +464,7 @@ function viewToday(c, scheme, rows, now) {
 
 function viewWeek(c, scheme, rows, now) {
   const wi = weekInfo(c.start_date, now);
-  const week = S.weekView || wi.week;
+  const week = wi.week; // листать недели незачем: упражнения внутри блока те же
   const meso = mesoOf(week);
   const meta = weekMeta(c, scheme, week);
   const info = mesoInfo(c, scheme, meso);
@@ -479,11 +472,11 @@ function viewWeek(c, scheme, rows, now) {
   const days = weekPlan(c, scheme, rows, week, curLogs(), now);
   // «Открыть тренировку» ведёт на вкладку «Сегодня»: пока на текущий мезоцикл программы нет, открывать там нечего.
   const canOpen = workoutsWithRows(rows, mesoOf(wi.week)).length > 0;
+  // О переменах на следующей неделе говорит одна строка под списком.
+  const ahead = week >= WEEKS ? null
+    : mesoOf(week + 1) !== meso ? 'Со следующей недели новый блок программы.'
+    : weekMeta(c, scheme, week + 1).type === 'Разгрузка' ? 'Следующая неделя разгрузочная: вес будет легче.' : null;
   return h('div', {},
-    h('div', { class: 'row', style: 'margin-bottom:8px' },
-      h('button', { class: 'btn btn--small', text: 'Назад', 'aria-label': 'Прошлая неделя', disabled: week <= 1, onclick: () => { S.weekView = week - 1; render(); } }),
-      h('b', { style: 'flex:1;text-align:center', text: `Неделя ${week}, с ${fmtDay(weekStart(c.start_date, week))}` }),
-      h('button', { class: 'btn btn--small', text: 'Вперёд', 'aria-label': 'Следующая неделя', disabled: week >= WEEKS, onclick: () => { S.weekView = week + 1; render(); } })),
     h('div', { class: 'row', style: 'margin-bottom:8px' },
       info.days ? chip(info.days) : null,
       info.steps ? chip(`${info.steps} шагов в день`, 'muted') : null,
@@ -504,7 +497,8 @@ function viewWeek(c, scheme, rows, now) {
             h('span', { class: 'num muted', text: `${p.sets ? `${p.sets}×${p.reps}` : p.reps}${p.weight !== null ? `, ${fmtWeight(p.weight)}` : ''}` }));
         })),
         canOpen ? h('button', { class: 'btn btn--small', style: 'margin-top:8px', text: 'Открыть тренировку', onclick: () => smooth(() => { if (S.date) setDay(null); S.pick = d.workout; S.tab = 'today'; render(true); window.scrollTo(0, 0); }) }) : null);
-    }));
+    }),
+    ahead ? h('p', { class: 'muted small', style: 'margin-top:16px', text: ahead }) : null);
 }
 
 load();
