@@ -1,7 +1,7 @@
 // Страница клиента: неделя и тренировка на сегодня. Только чтение.
 import {
   WEEKS, isoDate, fmtDay, toDate, weekInfo, mesoOf, wimOf, mesoInfo, weekMeta, planFor, fmtWeight,
-  weekPlan, trainingDays, nextWorkout, addDays, rowsFor, workoutsWithRows, dayName, weekday, placeOf, targetReps, weightHint, isPlaceholder, inCycle, repsUnit,
+  weekPlan, trainingDays, nextWorkout, addDays, rowsFor, workoutsWithRows, dayName, weekday, placeOf, targetReps, weightHint, isPlaceholder, inCycle, repsUnit, FOOD_NUMBERS, hasFood,
 } from './logic.js';
 import { demoShare } from './demo.js';
 import { runTour } from './tour.js';
@@ -189,11 +189,12 @@ function paint() {
   const now = new Date();
   const wi = weekInfo(c.start_date, now);
   const tabs = tabKeys(h('nav', { class: 'tabs', role: 'tablist', 'aria-label': 'Программа' },
-    [['today', 'Сегодня'], ['week', 'Неделя']].map(([id, t]) => h('button', { class: `tab${S.tab === id ? ' is-active' : ''}`, role: 'tab', text: t, onclick: () => { S.tab = id; if (id === 'today' && !unsent()) S.pick = null; render(true); } }))));
+    [['today', 'Сегодня'], ['week', 'Неделя'], ...(hasFood(c.nutrition) ? [['food', 'Питание']] : [])].map(([id, t]) => h('button', { class: `tab${S.tab === id ? ' is-active' : ''}`, role: 'tab', text: t, onclick: () => { S.tab = id; if (id === 'today' && !unsent()) S.pick = null; render(true); } }))));
   const fk = focusKey(root);
 
   let body;
-  if (!c.start_date || !rows.length) body = h('div', { class: 'empty', text: 'Тренер ещё готовит вашу программу. Загляните позже.' });
+  if (S.tab === 'food' && hasFood(c.nutrition)) body = viewFood(c.nutrition); // питание видно и до старта программы
+  else if (!c.start_date || !rows.length) body = h('div', { class: 'empty', text: 'Тренер ещё готовит вашу программу. Загляните позже.' });
   else if (!wi.started) body = h('div', { class: 'empty', text: `Программа начнётся ${fmtDay(c.start_date)}.` });
   else if (wi.finished) body = h('div', { class: 'empty', text: 'Вы прошли все 12 недель. Следующий план пришлёт тренер.' });
   else body = S.tab === 'today' ? viewToday(c, scheme, rows, now) : viewWeek(c, scheme, rows, now);
@@ -460,6 +461,16 @@ function viewToday(c, scheme, rows, now) {
       h('div', { class: 'flash' }),
       h('button', { class: 'btn btn--primary', text: past ? `Сохранить за ${fmtDay(day)}` : 'Сохранить тренировку', onclick: (e) => saveLogs(list, logWeek, e.currentTarget) })) : null,
     prep.cooldown?.length ? h('div', {}, h('h3', { class: 'h2', style: 'margin:24px 0 4px', text: 'Заминка' }), wuList(prep.cooldown)) : null);
+}
+
+// Норма и советы, которые вписал тренер. Вкладка есть, только когда он что-то вписал.
+function viewFood(n) {
+  const nums = FOOD_NUMBERS.filter(([k]) => n[k]);
+  const text = String(n.text || '').trim();
+  return h('div', {},
+    nums.length ? h('section', { class: 'card' }, h('h2', { class: 'h2', style: 'margin-bottom:12px', text: 'Норма на день' }),
+      h('dl', { class: 'food num' }, nums.map(([k, name, unit]) => h('div', { class: `food__${k}` }, h('dt', { text: name }), h('dd', { text: `${String(n[k]).replace('.', ',')}\u00a0${unit}` }))))) : null,
+    text ? h('section', { class: 'card', style: nums.length ? 'margin-top:12px' : null }, h('h2', { class: 'h2', text: 'Рекомендации тренера' }), h('p', { class: 'food__text', text })) : null);
 }
 
 function viewWeek(c, scheme, rows, now) {

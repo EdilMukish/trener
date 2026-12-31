@@ -2,13 +2,15 @@
 // GET: программа, недели и недавние результаты (без анкеты и данных о здоровье).
 // POST: клиент, который тренируется не в зале, сам отмечает результаты своей тренировки.
 import { send, fail, sb, readBody, HttpError } from './_lib.js';
-import { activeFlags, selfLogs } from '../logic.js';
+import { activeFlags, selfLogs, FOOD_NUMBERS } from '../logic.js';
 import { allPrep } from '../prep.js';
 
 const UUID = /^[0-9a-f-]{36}$/i;
 // Что из карточки нужно странице клиента: анкета и здоровье наружу не уходят.
-const CLIENT_FIELDS = ['id', 'name', 'format', 'equipment', 'start_date', 'scheme_id', 'meso', 'weeks', 'places', 'unload_factor', 'unload_minus_sets', 'cycle'];
+// Питание тренер пишет для клиента: уходят норма и советы, без цели и активности из расчёта.
+const CLIENT_FIELDS = ['id', 'name', 'format', 'equipment', 'start_date', 'scheme_id', 'meso', 'weeks', 'places', 'unload_factor', 'unload_minus_sets', 'cycle', 'nutrition'];
 const LOG_FIELDS = ['plan_row_id', 'name', 'date', 'week', 'workout', 'weight', 'reps', 'rir', 'pain', 'comment', 'cycle'];
+const FOOD_FIELDS = [...FOOD_NUMBERS.map(([k]) => k), 'text'];
 const only = (fields) => (row) => Object.fromEntries(fields.filter((k) => k in row).map((k) => [k, row[k]]));
 
 async function clientByToken(k) {
@@ -88,7 +90,7 @@ export default async function handler(req, res) {
     const exById = Object.fromEntries(ex.map((e) => [e.id, e]));
     const { id, scheme_id, name, flags, ...client } = c;
     send(res, 200, {
-      client: { ...client, first_name: String(name || '').split(/\s+/)[0], self_log: selfLogs(c) },
+      client: { ...client, nutrition: only(FOOD_FIELDS)(client.nutrition || {}), first_name: String(name || '').split(/\s+/)[0], self_log: selfLogs(c) },
       scheme: schemes[0] || null,
       rows: rows.map(({ exercise_id, ...r }) => ({ ...r, video: video[exercise_id] || null })),
       prep: allPrep(c, rows, flags, (r) => exById[r.exercise_id]),

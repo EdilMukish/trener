@@ -91,10 +91,10 @@ function demoHistory(c, scheme, rows, weeksDone, opts = {}) {
 export async function demoData() {
   const { exercises, schemes, warmups } = await demoSeeds();
   const scheme = schemes[0];
-  const base = { cycle: 1, sex: null, age: null, height: null, weight: null, level: 'Новичок', contact: null, notes: null, archived: false, parq: [], consent_date: null, med_clearance: null, fms: {}, manual_flags: [], meso: [], weeks: [], places: {}, unload_factor: 0.9, unload_minus_sets: 1, equipment: null, share_token: null };
+  const base = { cycle: 1, nutrition: {}, sex: null, age: null, height: null, weight: null, level: 'Новичок', contact: null, notes: null, archived: false, parq: [], consent_date: null, med_clearance: null, fms: {}, manual_flags: [], meso: [], weeks: [], places: {}, unload_factor: 0.9, unload_minus_sets: 1, equipment: null, share_token: null };
   const clients = [
     { ...base, id: demoId('c'), name: 'Айгерим Сапарова', age: 29, sex: 'Ж', level: 'Средний', goal: 'Сила и осанка', format: 'gym', scheme_id: scheme.id, start_date: isoDate(demoMonday(4)), share_token: 'demo' },
-    { ...base, id: demoId('c'), name: 'Данияр Ахметов', age: 34, sex: 'М', goal: 'Минус 6 кг к лету', format: 'home', equipment: 'Гантели 2×12 кг, резинки', scheme_id: scheme.id, start_date: isoDate(demoMonday(3)), fms: { 4: { l: 1, r: 2, pain: true } } },
+    { ...base, id: demoId('c'), name: 'Данияр Ахметов', age: 34, sex: 'М', goal: 'Минус 6 кг к лету', format: 'home', height: 178, weight: 89, nutrition: { goal: 'loss', activity: '1.375', kcal: 2150, protein: 161, fat: 72, carbs: 215, water: 2.7, text: 'Половина тарелки: овощи и зелень.\nБелок в каждом приёме пищи.\nУчитывайте перекусы и напитки.' }, equipment: 'Гантели 2×12 кг, резинки', scheme_id: scheme.id, start_date: isoDate(demoMonday(3)), fms: { 4: { l: 1, r: 2, pain: true } } },
     { ...base, id: demoId('c'), name: 'Мария Ким', age: 41, sex: 'Ж', goal: 'Спина без боли', format: 'home', equipment: 'Коврик, резинки', scheme_id: scheme.id, start_date: isoDate(demoMonday(2)) },
     { ...base, id: demoId('c'), name: 'Тимур Абенов', age: 25, sex: 'М', goal: 'Набор массы', format: 'gym', scheme_id: schemes[1]?.id || scheme.id, start_date: isoDate(plusDays(demoMonday(0), 7)) },
   ];

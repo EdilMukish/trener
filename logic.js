@@ -827,3 +827,60 @@ export function fmtRange(from, to) {
   const a = toDate(from), b = toDate(to);
   return a.getMonth() === b.getMonth() ? `${a.getDate()}–${fmtLong(b)}` : `${fmtLong(a)} – ${fmtLong(b)}`;
 }
+
+// ---------- Питание ----------
+// Нормы из конспекта reference/08-nutrition.md и советов в схемах, расход по формуле Миффлина — Сан Жеора.
+export const FOOD_GOALS = [
+  { id: 'loss', label: 'Снижение веса', kcal: 0.85, protein: 1.8 },
+  { id: 'keep', label: 'Поддержание', kcal: 1, protein: 1.6 },
+  { id: 'gain', label: 'Набор массы', kcal: 1.1, protein: 1.8 },
+];
+export const FOOD_ACTIVITY = [['1.375', 'Низкая: 1–3 тренировки'], ['1.55', 'Средняя: 4–5 тренировок'], ['1.725', 'Высокая: 6–7 тренировок']];
+export const FOOD_NUMBERS = [['kcal', 'Калории', 'ккал'], ['water', 'Вода', 'л'], ['protein', 'Белки', 'г'], ['fat', 'Жиры', 'г'], ['carbs', 'Углеводы', 'г']];
+
+// Пока тренер не выбрал сам: цель по схеме и словам клиента, активность по числу тренировок в неделю.
+export function foodDefaults(client, scheme, meso) {
+  const n = client?.nutrition || {};
+  const words = `${scheme?.name || ''} ${client?.goal || ''}`.toLowerCase();
+  const guess = /похуд|сброс|сниж\S* вес|минус \d/.test(words) ? 'loss' : /набор|набрать|нараст/.test(words) ? 'gain' : 'keep';
+  const per = Number(mesoInfo(client, scheme, meso).per_week) || 3;
+  return { goal: n.goal || guess, activity: n.activity || (per > 5 ? '1.725' : per > 3 ? '1.55' : '1.375') };
+}
+
+// Норма на день или { error }: чего не хватает в анкете либо почему считать нельзя.
+export function foodCalc({ sex, age, height, weight }, goalId, activity) {
+  const miss = [!sex && 'пол', !age && 'возраст', !height && 'рост', !weight && 'вес'].filter(Boolean);
+  if (miss.length) return { miss: true, error: `Для расчёта впиши в анкету: ${miss.join(', ')}.` };
+  if (Number(age) < 18) return { error: 'Расчёт только для взрослых. До 18 лет норму подбирает врач.' };
+  const m2 = (Number(height) / 100) ** 2;
+  const w = Number(weight);
+  if (goalId === 'loss' && w / m2 < 18.5) return { error: 'Вес уже ниже нормы. Снижать его можно только вместе с врачом.' };
+  const goal = FOOD_GOALS.find((g) => g.id === goalId) || FOOD_GOALS[1];
+  const rest = 10 * w + 6.25 * Number(height) - 5 * Number(age) + (sex === 'М' ? 5 : -161);
+  const kcal = Math.round((rest * Number(activity) * goal.kcal) / 10) * 10;
+  // Меньше 1200 ккал женщинам и 1500 мужчинам на снижении веса без врача не назначают.
+  if (goalId === 'loss' && kcal < (sex === 'М' ? 1500 : 1200)) return { error: `Для снижения веса выходит ${kcal} ккал, это слишком мало. Выбери «Поддержание» или посоветуй клиенту врача.` };
+  // При большом лишнем весе белок и вода от полного веса выходят завышенными: берём вес при ИМТ 30.
+  const base = Math.min(w, 30 * m2);
+  const protein = Math.round(base * goal.protein);
+  const fat = Math.round((kcal * 0.3) / 9);
+  return { kcal, water: Math.round(base * 0.3) / 10, protein, fat, carbs: Math.round((kcal - protein * 4 - fat * 9) / 4), base: base < w ? Math.round(base) : null };
+}
+
+// Калории и БЖУ правят по отдельности. Разошлись больше чем на 5% — вернёт, сколько ккал выходит по БЖУ.
+export function foodGap(n) {
+  if (![n.kcal, n.protein, n.fat, n.carbs].every((v) => Number(v) > 0)) return null;
+  const sum = Math.round(n.protein * 4 + n.fat * 9 + n.carbs * 4);
+  return Math.abs(sum - n.kcal) > n.kcal * 0.05 ? sum : null;
+}
+
+// Готовые советы читает клиент, поэтому на «вы», как вся его страница.
+export function foodTips(goalId) {
+  return ['Половина тарелки: овощи и зелень.', 'Белок в каждом приёме пищи.', ...({
+    loss: ['Учитывайте перекусы и напитки.', 'Ешьте регулярно и следите за порциями.', 'Сладкое заменяйте фруктами и ягодами.'],
+    keep: ['Учитывайте перекусы.', 'Ешьте регулярно и следите за порциями.'],
+    gain: ['Сложные углеводы в каждом приёме пищи.', 'Перекусывайте белком с углеводами.', 'Добавьте полезные жиры: орехи, рыбу, растительное масло.'],
+  }[goalId] || [])];
+}
+
+export const hasFood = (n) => !!n && (FOOD_NUMBERS.some(([k]) => n[k]) || !!String(n.text || '').trim());

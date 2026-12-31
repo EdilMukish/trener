@@ -291,7 +291,9 @@ label > .field__err { display: block; margin-top: 4px; }
 .tab { flex: none; padding: 8px 16px; font-weight: 500; color: var(--muted); white-space: nowrap; border-radius: 999px; min-height: 44px; min-width: 44px; }
 .tab.is-active { color: var(--ink); background: var(--surface); box-shadow: var(--lift); }
 @media (hover: hover) { .tab:not(.is-active):hover { color: var(--ink); background: rgba(255, 255, 255, .5); } }
-@media (max-width: 767.98px) { .tabs { width: 100%; justify-content: space-between; } .tab { flex: 1 1 auto; padding-inline: 12px; } }
+/* flex-shrink 0: ужатая вкладка наезжает подписью на соседнюю. Не поместились — полоса прокручивается. */
+@media (max-width: 767.98px) { .tabs { width: 100%; justify-content: space-between; } .tab { flex: 1 0 auto; padding-inline: 12px; } }
+@media (max-width: 479.98px) { .tabs:has(.tab:nth-child(4)) .tab { font-size: 14px; padding-inline: 4px; } }
 .seg { display: inline-flex; padding: 4px; gap: 4px; border-radius: 999px; flex-wrap: wrap; }
 .seg button { padding: 8px 12px; font-weight: 500; font-size: 14px; color: var(--muted); border-radius: 999px; min-height: 44px; min-width: 44px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -1214,3 +1216,11 @@ body:has(> .tour) :is(.top, .demo-bar, .sheet) { view-transition-name: none !imp
 .saved-bar .ico { flex: none; width: 18px; height: 18px; color: var(--good); }
 .saved-bar .btn { flex: none; min-height: 44px; box-shadow: none; }
 
+/* ---------- Питание ---------- */
+/* Калории и вода в первой строке, БЖУ во второй: одинаково в полях тренера и у клиента. */
+.food { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px 12px; margin: 0; }
+.food > * { grid-column: span 2; min-width: 0; }
+.food > .food__kcal, .food > .food__water { grid-column: span 3; }
+.food dt { font-size: 14px; color: var(--muted); }
+.food dd { margin: 0; font: 500 22px/1.25 var(--font); letter-spacing: -.025em; }
+.food__text { margin: 8px 0 0; white-space: pre-line; }

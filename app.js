@@ -4,7 +4,7 @@ import {
   isoDate, fmtDay, toDate, addDays, weekInfo, mesoOf, wimOf, weekStart, mesoInfo, weekMeta,
   planFor, fmtPlan, fmtWeight, targetReps, weightHint, fmsResult, activeFlags, rowWarnings, parqStatus,
   LEVELS, levelName, levelNum, levelOrder, equipOf, equipList, MUSCLES, exMatch, exerciseTrends, attendance, FLAT, strengthSince, planProgress, weekBoard, nextStep, records, dayFull, fmtLong, fmtRange, clientStatus, shortName, rowsFor, workoutsWithRows, daysBetween,
-  PICK_NAME, isPlaceholder, isUnload, nextWorkout, trainingDays, weekday, dayName, inCycle, nextCycle, repsUnit, trainerContact, periodization, planFact,
+  PICK_NAME, isPlaceholder, isUnload, nextWorkout, trainingDays, weekday, dayName, inCycle, nextCycle, repsUnit, trainerContact, periodization, planFact, FOOD_GOALS, FOOD_ACTIVITY, FOOD_NUMBERS, foodDefaults, foodCalc, foodGap, foodTips,
 } from './logic.js';
 import { PREP_KINDS, prepFor, prepOptions, prepWarn, insertPrep } from './prep.js';
 import { demoApi } from './demo.js';
@@ -13,7 +13,7 @@ import { smooth, fadeIn } from './motion.js';
 import { arcSvg, spectrum } from './arc.js';
 import { nameEn, nameRu, youtubeSearch, nameHas, norm } from './names-en.js';
 
-const APP_VERSION = 'v71'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v72'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -1403,8 +1403,8 @@ function nextMonday() {
 }
 
 // ---------- Клиент ----------
-// Три вкладки: план, факт, подсказки. Анкета и запись тренировки — подэкраны со своей кнопкой «назад».
-const TABS = [['program', 'Программа'], ['history', 'Журнал'], ['ai', 'Помощник']];
+// Четыре вкладки: план, факт, питание, подсказки. Анкета и запись тренировки — подэкраны со своей кнопкой «назад».
+const TABS = [['program', 'Программа'], ['history', 'Журнал'], ['food', 'Питание'], ['ai', 'Помощник']];
 const SUBVIEWS = { profile: { title: 'Анкета' }, log: { title: 'Запись тренировки', parent: 'history' } };
 
 // Путь работы с клиентом: анкета → программа → отправка → мониторинг ↔ правки.
@@ -1506,7 +1506,7 @@ function viewClient(c) {
   const subHead = sub ? h('div', { class: 'subhead' },
     h('button', { class: 'back', onclick: () => open(back) }, icon('back'), TABS.find(([id]) => id === back)[1]),
     h('h2', { class: 'h2', text: sub.title })) : null;
-  const body = { log: tabLog, program: tabProgram, history: tabHistory, profile: tabProfile, ai: tabChat }[tab](c);
+  const body = { log: tabLog, program: tabProgram, history: tabHistory, food: tabFood, profile: tabProfile, ai: tabChat }[tab](c);
   const top = topBar(dock(0, ' dock--inner'));
   return logging ? [top, head, body] : [top, head, tabs, subHead, body];
 }
@@ -2535,6 +2535,7 @@ function aiBase(c) {
   const fms = fmsResult(c.fms);
   return {
     client: { sex: c.sex, age: c.age, height: c.height, weight: c.weight, level: levelName(levelNum(c.level)) || c.level, goal: c.goal, format: formatOf(c).label, equipment: c.equipment, notes: (c.notes || '').slice(0, 300) },
+    nutrition: c.nutrition?.kcal ? Object.fromEntries(['goal', ...FOOD_NUMBERS.map(([k]) => k)].map((k) => [k, c.nutrition[k] ?? null])) : null,
     flags: activeFlags(c),
     fms: { total: fms.total, risk: fms.risk, tests: fms.rows.filter((x) => x.score !== null).map((x) => ({ test: x.name.split(' (')[0], score: x.score, asym: x.asym, pain: x.pain })) },
     scheme: schemeOf(c)?.name || null,
@@ -2788,6 +2789,75 @@ function weeksBlock(c, m) {
           select(['Обычная', 'Разгрузка'], meta.type, (v) => setWeek(i, { type: v }), { class: 'wo__place', label: `Тип недели ${w}` })),
         h('label', { class: 'field' }, h('span', { text: 'Комментарий клиенту на неделю' }), h('input', { class: 'input', value: meta.comment, placeholder: 'Например: неделя отпуска, тренируемся дома', onchange: (e) => setWeek(i, { comment: e.target.value }) })));
     }));
+}
+
+// ---------- Вкладка «Питание» ----------
+// Числа вписывают подряд, быстрее, чем отвечает сервер. Правки уходят по очереди и всегда все вместе,
+// иначе поздний ответ вернул бы старое значение соседнего поля. Не дошедшее остаётся здесь до следующей отправки.
+const foodDraft = {}; // по id клиента
+let foodQueue = Promise.resolve();
+const foodOf = (c) => foodDraft[c.id] || fresh(c).nutrition || {};
+function saveFood(c, patch) {
+  const nutrition = foodDraft[c.id] = { ...foodOf(c), ...patch };
+  const sent = foodQueue.then(() => save('clients', { id: c.id, nutrition })).then(() => { if (foodDraft[c.id] === nutrition) delete foodDraft[c.id]; });
+  foodQueue = sent.catch(() => {});
+  return sent;
+}
+
+// Сверху расчёт по анкете, ниже то, что увидит клиент. Сохраняется сразу, как в анкете.
+function tabFood(c) {
+  // Поля нет в базе, пока не выполнен schema.sql: говорим об этом, а не роняем сохранение.
+  if (c.nutrition === undefined && !DEMO) return h('p', { class: 'flow-warn', text: 'Чтобы записывать питание, выполни файл schema.sql в Supabase → SQL Editor ещё раз, потом обнови страницу.' });
+  const cur = foodOf(c);
+  const scheme = schemeOf(c);
+  const week = Math.min(WEEKS, Math.max(1, weekInfo(c.start_date, today()).week || 1));
+  const { goal, activity } = foodDefaults({ ...c, nutrition: cur }, scheme, mesoOf(week));
+  const last = S.data.measurements.filter((m) => m.client_id === c.id && m.weight).sort((a, b) => b.date.localeCompare(a.date))[0];
+  const weight = last?.weight ?? c.weight;
+  const calc = foodCalc({ ...c, weight }, goal, activity);
+  const ru = (v) => String(v ?? '').replace('.', ',');
+  const num = (v) => (v.trim() === '' ? null : Number(v.replace(',', '.')));
+  const g = (name, v, unit) => `${name}\u00a0${ru(v)}\u00a0${unit}`; // число не отрывается от подписи при переносе
+
+  const fill = () => {
+    const pickNums = (from) => Object.fromEntries(FOOD_NUMBERS.map(([k]) => [k, from[k] ?? null]));
+    const was = pickNums(foodOf(c));
+    saveFood(c, { goal, activity, ...pickNums(calc) });
+    render();
+    toast('Норма на день заполнена', false, { label: 'Отменить', run: () => { saveFood(c, was); render(); } });
+  };
+
+  const gap = h('p', { class: 'hint hint--warn', role: 'status', style: 'margin:12px 0 0' });
+  const checkGap = () => { const sum = foodGap(foodOf(c)); gap.textContent = sum ? `По БЖУ выходит ${sum} ккал. Поправь калории или БЖУ.` : ''; gap.hidden = !sum; };
+  checkGap();
+
+  const text = h('textarea', { class: 'textarea', rows: 8, 'aria-label': 'Рекомендации клиенту', placeholder: 'Например: как распределить еду по дню, чем заменить сладкое', onchange: (e) => saveFood(c, { text: e.target.value }) }, cur.text || '');
+  const addTips = () => {
+    const add = foodTips(goal).filter((t) => !text.value.includes(t)); // после смены цели общие советы не повторяем
+    if (!add.length) return toast('Эти советы уже добавлены');
+    text.value = [text.value.trimEnd(), ...add].filter(Boolean).join('\n');
+    saveFood(c, { text: text.value });
+  };
+
+  return h('div', { class: 'form' },
+    fsec('Расчёт', [
+      scheme?.nutrition && !/^по цели/i.test(scheme.nutrition) ? h('p', { class: 'muted small', text: `Схема «${scheme.name}»: ${lowerFirst(scheme.nutrition)}.` }) : null,
+      h('p', { class: 'muted small', text: 'Ориентир по формуле Миффлина — Сан Жеора. При болезнях и беременности питание подбирает врач.' })],
+    h('div', { class: 'meso-box', style: 'margin:0' },
+      h('div', { class: 'grid2 grid2--stack' },
+        field('Цель по питанию', select(FOOD_GOALS.map((x) => [x.id, x.label]), goal, (v) => { saveFood(c, { goal: v }); render(); })),
+        field('Активность в неделю', select(FOOD_ACTIVITY, activity, (v) => { saveFood(c, { activity: v }); render(); }))),
+      calc.error ? [h('p', { class: 'flow-warn', text: calc.error }),
+        calc.miss ? h('div', {}, h('button', { class: 'btn', text: 'Открыть анкету', onclick: () => { S.tab[c.id] = 'profile'; render(); } })) : null]
+        : [h('div', { class: 'num' },
+          h('p', { style: 'margin:0', text: `${g('Калории', calc.kcal, 'ккал')}, ${g('белки', calc.protein, 'г')}, ${g('жиры', calc.fat, 'г')}, ${g('углеводы', calc.carbs, 'г')}, ${g('вода', calc.water, 'л')}` }),
+          h('p', { class: 'muted small', style: 'margin:4px 0 0', text: `Вес ${fmtWeight(weight)} ${last ? `из замера ${fmtDay(last.date)}` : 'из анкеты'}.${calc.base ? ` ИМТ выше 30, поэтому белок и вода посчитаны от ${calc.base} кг.` : ''}` })),
+        h('div', {}, h('button', { class: 'btn btn--primary', text: 'Подставить расчёт', onclick: fill }))])),
+    fsec('Норма на день', h('p', { class: 'muted small', text: 'Клиент видит её по своей ссылке. Числа можно поправить.' }),
+      h('div', { class: 'food' }, FOOD_NUMBERS.map(([k, name, unit]) => h('div', { class: `food__${k}` },
+        field(`${name}, ${unit}`, input(ru(cur[k]), (v) => { saveFood(c, { [k]: num(v) }); checkGap(); }, { inputmode: k === 'water' ? 'decimal' : 'numeric' }))))),
+      gap),
+    fsec('Рекомендации клиенту', h('button', { class: 'btn btn--small', text: 'Добавить советы по цели', onclick: addTips }), text));
 }
 
 // ---------- Вкладка «Анкета» ----------
