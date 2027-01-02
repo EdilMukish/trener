@@ -1,6 +1,6 @@
 // Страница клиента: тренировка на сегодня, неделя, путь к цели и питание.
 import {
-  WEEKS, isoDate, fmtDay, toDate, weekInfo, mesoOf, wimOf, mesoInfo, weekMeta, planFor, fmtWeight,
+  WEEKS, isoDate, fmtDay, toDate, weekInfo, mesoOf, wimOf, mesoInfo, weekMeta, planFor, fillWeight, fmtWeight,
   weekPlan, trainingDays, nextWorkout, addDays, rowsFor, workoutsWithRows, dayName, weekday, placeOf, targetReps, weightHint, isPlaceholder, inCycle, repsUnit, FOOD_NUMBERS, hasFood, shortName, plural, chatLink,
 } from './logic.js';
 import {
@@ -261,13 +261,14 @@ function trainerLink(text, cls = 'btn btn--small ask', label = 'Написать
 }
 
 // Поля для своей записи результатов (дома и на площадке).
-function logFields(r, p, logWeek, c, scheme, record) {
+function logFields(r, p, week, logWeek, c, scheme, record) {
   const day = logDay();
   const saved = (S.data.logs || []).find((l) => l.plan_row_id === r.id && l.date === day);
   const prev = (S.data.logs || []).filter((l) => l.name === r.name && l.date < day).sort((a, b) => b.date.localeCompare(a.date))[0];
   if (!S.restored) { S.restored = draftGet(cKey()); Object.assign(S.drafts, S.restored?.rows || {}); S.restored ||= { rows: {} }; }
   const d = S.drafts[r.id] ||= { weight: saved?.weight ?? '', reps: saved?.reps ?? '', rir: saved?.rir ?? '', pain: saved?.pain ?? '', comment: saved?.comment ?? '' };
-  S.planWeight[r.id] = p.weight; // тот вес, что клиент видит серым
+  const w = fillWeight(r, week, c, scheme, S.data.logs || [], day); // из плана или прошлый рабочий
+  S.planWeight[r.id] = w; // тот вес, что клиент видит в поле
   const hintEl = h('div', { class: 'hint' });
   const askEl = h('div', {});
   const upd = () => {
@@ -280,8 +281,10 @@ function logFields(r, p, logWeek, c, scheme, record) {
   const missing = S.missing?.day === day && S.missing.ids.has(r.id) ? h('div', { class: 'hint hint--warn', text: 'Не записано' }) : null;
   const box = (key, label, ph) => {
     const isWhole = key === 'rir' || key === 'pain';
+    // Вес сразу в поле, серым: он запишется, когда клиент впишет повторы.
+    const shown = key === 'weight' && !saved && d.weight === '' && w !== null;
     return h('label', {}, h('span', { class: 'prow__lbl', text: label }),
-      h('input', { class: 'input num', inputmode: isWhole ? 'numeric' : 'decimal', value: d[key], placeholder: ph ?? '', 'data-whole': isWhole, 'data-one': !isWhole, onblur: (e) => (isWhole ? checkWhole : checkOne)(e.target), oninput: (e) => { clearInvalid(e.target); missing?.remove(); d[key] = e.target.value.replace(',', '.'); upd(); cKeep(); } }));
+      h('input', { class: `input num${shown ? ' is-planned' : ''}`, inputmode: isWhole ? 'numeric' : 'decimal', value: shown ? w : d[key], placeholder: ph ?? '', 'data-whole': isWhole, 'data-one': !isWhole, onfocus: (e) => { if (e.target.classList.contains('is-planned')) e.target.select(); }, onblur: (e) => (isWhole ? checkWhole : checkOne)(e.target), oninput: (e) => { e.target.classList.remove('is-planned'); clearInvalid(e.target); missing?.remove(); d[key] = e.target.value.replace(',', '.'); upd(); cKeep(); } }));
   };
   upd();
   return h('div', { style: 'margin-top:12px;display:grid;gap:8px' },
@@ -289,7 +292,7 @@ function logFields(r, p, logWeek, c, scheme, record) {
     record,
     missing,
     h('div', { class: 'small muted', text: 'Лучший подход' }),
-    h('div', { class: 'lrow__inputs' }, box('weight', 'Вес, кг', p.weight ?? ''), box('reps', repsUnit(p.reps), targetReps(p.reps) ?? ''), box('rir', 'Запас'), box('pain', 'Боль 0–10')),
+    h('div', { class: 'lrow__inputs' }, box('weight', 'Вес, кг', w ?? ''), box('reps', repsUnit(p.reps), targetReps(p.reps) ?? ''), box('rir', 'Запас'), box('pain', 'Боль 0–10')),
     h('label', {}, h('span', { class: 'prow__lbl', text: 'Как прошло, по желанию' }), h('input', { class: 'input', value: d.comment, placeholder: 'Например: легко, колено не болело', oninput: (e) => { d.comment = e.target.value; cKeep(); } })),
     hintEl, askEl);
 }
@@ -439,7 +442,7 @@ function exerciseCard(r, week, c, scheme, logWeek) {
     r.note ? h('div', { class: 'ex-card__note', text: r.note }) : null,
     r.video && /^https?:\/\//.test(r.video) ? h('div', { style: 'margin-top:8px' }, h('a', { href: r.video, target: '_blank', rel: 'noopener noreferrer', text: 'Смотреть видео техники' })) : null,
     techButtons(r.name),
-    logWeek ? logFields(r, p, logWeek, c, scheme, record) : record);
+    logWeek ? logFields(r, p, week, logWeek, c, scheme, record) : record);
 }
 
 function wuList(items) {

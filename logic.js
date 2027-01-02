@@ -153,6 +153,18 @@ export function planFor(row, week, client, scheme) {
   return { sets, reps: row.reps || '', weight, unload, tempo: row.tempo || '', rest: row.rest || '' };
 }
 
+// Вес, который вписываем в поле записи: из плана на неделю. Если тренер его не задал, берём последний рабочий
+// в этом упражнении (не из разгрузки и без сильной боли), в разгрузку с той же поправкой, что и план.
+export function fillWeight(row, week, client, scheme, logs, date) {
+  const plan = planFor(row, week, client, scheme);
+  if (plan.weight !== null) return plan.weight;
+  const last = logs.filter((l) => l.name === row.name && l.date < date && l.weight !== null && l.weight !== undefined && l.weight !== ''
+    && !(Number(l.pain) >= 4) && !isUnload(client, scheme, l.week)).sort((a, b) => String(b.date).localeCompare(String(a.date)))[0];
+  if (!last) return null;
+  const w = Number(last.weight);
+  return plan.unload && w ? roundHalf(w * Number(client?.unload_factor ?? 0.9)) : w;
+}
+
 export function fmtWeight(w) {
   if (w === null || w === undefined || w === '') return '—';
   return Number(w) === 0 ? 'свой вес' : `${String(w).replace('.', ',')} кг`;

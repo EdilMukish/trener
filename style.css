@@ -399,6 +399,7 @@ label > .field__err { display: block; margin-top: 4px; }
 .lrow__inputs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .lrow__inputs .input { min-height: 46px; text-align: center; font-size: 19px; font-weight: 600; }
 .lrow__inputs .input::placeholder { color: #8b9099; font-weight: 500; }
+.lrow__inputs .input.is-planned { color: var(--muted); font-weight: 500; } /* вес из плана: вписан, но не записан */
 .lrow > .input { min-height: 44px; }
 .hint { font-size: 14px; font-weight: 600; }
 .hint--good { color: var(--good); }

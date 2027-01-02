@@ -2,7 +2,7 @@
 import {
   WEEKS, MESO_WEEKS, WORKOUTS, PLACES, FLAGS, FMS_TESTS, CLIENT_FORMATS, formatOf, placeOf, selfLogs,
   isoDate, fmtDay, toDate, addDays, weekInfo, mesoOf, wimOf, weekStart, mesoInfo, weekMeta,
-  planFor, fmtPlan, fmtWeight, targetReps, weightHint, fmsResult, activeFlags, rowWarnings, parqStatus,
+  planFor, fillWeight, fmtPlan, fmtWeight, targetReps, weightHint, fmsResult, activeFlags, rowWarnings, parqStatus,
   LEVELS, levelName, levelNum, levelOrder, equipOf, equipList, MUSCLES, exMatch, exerciseTrends, attendance, FLAT, strengthSince, planProgress, weekBoard, nextStep, dayFull, fmtLong, fmtRange, clientStatus, shortName, rowsFor, workoutsWithRows, daysBetween,
   PICK_NAME, isPlaceholder, isUnload, nextWorkout, trainingDays, weekday, dayName, inCycle, nextCycle, repsUnit, trainerContact, periodization, planFact, FOOD_GOALS, FOOD_ACTIVITY, FOOD_NUMBERS, foodDefaults, foodCalc, foodGap, foodTips, plural, repRange, chatLink,
 } from './logic.js';
@@ -1869,6 +1869,7 @@ function tabLog(c) {
   const drafts = new Map();
   const numEls = [];
   const repsEls = new Map();
+  const fills = new Map(); // вес, вписанный в поле каждого упражнения
   const fillers = []; // «Как в плане» для каждого упражнения дня
   const allBtn = h('button', { type: 'button', class: 'btn btn--small', text: 'Всё по плану', 'aria-label': 'Всё по плану: вписать вес и повторы во все упражнения', onclick: () => fillers.forEach((f) => f.fill()) });
   // Кнопка не пропадает из раскладки, а прячется, когда вписывать больше нечего.
@@ -1887,7 +1888,8 @@ function tabLog(c) {
   const controls = h('div', { class: 'grid3' },
     field('Неделя', select(Array.from({ length: WEEKS }, (_, i) => [i + 1, `${i + 1}${i + 1 === wi.week ? ', сейчас' : ''}`]), sel.week, (v) => { sel.week = Number(v); render(); })),
     field('Тренировка', select(wos.map((w) => [w, `${w}, ${placeOf(c, meso, w).toLowerCase()}`]), sel.workout, (v) => { sel.workout = v; render(); })),
-    field('Дата', input(sel.date, (v) => { sel.date = v; render(); }, { type: 'date' })));
+    // Запись за прошлый день берёт план и вес той недели, а не нынешней.
+    field('Дата', input(sel.date, (v) => { sel.date = v; const at = v && weekInfo(c.start_date, v); if (at?.started && !at.finished) sel.week = at.week; render(); }, { type: 'date' })));
 
   const cards = list.map((r) => {
     const p = planFor(r, sel.week, c, scheme);
@@ -1895,6 +1897,8 @@ function tabLog(c) {
     const before = history.filter((l) => l.date < sel.date || (l.date === sel.date && l.plan_row_id !== r.id));
     const prev = before.filter((l) => l.name === r.name).sort((a, b) => (a.date < b.date ? 1 : -1))[0];
     const record = recordNote(r, sel.week, c, scheme, existing, before);
+    const w = fillWeight(r, sel.week, c, scheme, history, sel.date);
+    fills.set(r.id, w);
     const d = { weight: existing?.weight ?? '', reps: existing?.reps ?? '', rir: existing?.rir ?? '', pain: existing?.pain ?? '', comment: existing?.comment ?? '', id: existing?.id, ...(draftAll.get(r.id) || {}) };
     drafts.set(r.id, d);
     draftAll.set(r.id, d);
@@ -1906,12 +1910,13 @@ function tabLog(c) {
       hintEl.textContent = hint?.text || '';
       actEl.replaceChildren();
       const wim = wimOf(sel.week);
-      if (hint?.tone === 'good' && wim < 4) {
-        const step = (Number(p.weight) || 0) >= 20 ? 2.5 : 1;
-        actEl.append(h('button', { class: 'btn btn--small', text: `+${String(step).replace('.', ',')} кг с недели ${sel.week + 1}`, onclick: async (e) => {
+      const lifted = d.weight === '' ? w : Number(d.weight);
+      if (hint?.tone === 'good' && wim < 4 && lifted > 0) {
+        // От того, что реально подняли, а не только от плана: иначе после тяжёлого подхода план шёл вниз.
+        const base = Math.max(Number(p.weight) || 0, lifted), next = base + (base >= 20 ? 2.5 : 1);
+        actEl.append(h('button', { class: 'btn btn--small', text: `Поставить ${fmtWeight(next)} с недели ${sel.week + 1}`, onclick: async (e) => {
           const loads = [...(r.loads || [null, null, null, null])];
-          const base = Number(loads[wim - 1]) || 0;
-          for (let k = wim; k < 4; k++) loads[k] = Math.max(Number(loads[k]) || 0, base + step);
+          for (let k = wim; k < 4; k++) loads[k] = Math.max(Number(loads[k]) || 0, next);
           await save('plan_rows', { id: r.id, loads });
           e.target.disabled = true;
           e.target.textContent = 'Вес на следующих неделях поднят';
@@ -1925,7 +1930,9 @@ function tabLog(c) {
     };
     const num = (key, label, props = {}) => {
       const isWhole = key === 'rir' || key === 'pain';
-      const el = guard(h('input', { class: 'input num', 'data-num': key, inputmode: isWhole ? 'numeric' : 'decimal', value: d[key], placeholder: props.ph ?? '', oninput: (e) => { d[key] = e.target.value.replace(',', '.'); update(); keep(); } }), isWhole ? wholeErr : key === 'reps' ? repsErr : numErr);
+      // Вес из плана (или прошлый) сразу в поле, серым: это ещё не запись, пока нет повторов.
+      const shown = key === 'weight' && !existing && d.weight === '' && w !== null;
+      const el = guard(h('input', { class: `input num${shown ? ' is-planned' : ''}`, 'data-num': key, inputmode: isWhole ? 'numeric' : 'decimal', value: shown ? w : d[key], placeholder: props.ph ?? '', onfocus: (e) => { if (e.target.classList.contains('is-planned')) e.target.select(); }, oninput: (e) => { e.target.classList.remove('is-planned'); d[key] = e.target.value.replace(',', '.'); update(); keep(); } }), isWhole ? wholeErr : key === 'reps' ? repsErr : numErr);
       numEls.push(el);
       if (key === 'reps') repsEls.set(r.id, el);
       return h('label', {}, h('span', { class: 'prow__lbl', text: label }), el);
@@ -1933,8 +1940,9 @@ function tabLog(c) {
     update();
     const warns = rowWarnings(exOf(r), activeFlags(c), placeOf(c, meso, sel.workout), levelNum(c.level));
     // Вес и повторы из плана — только в пустые поля. Запас и боль не выдумываем: это ощущения клиента.
-    const planned = { weight: p.weight, reps: targetReps(p.reps) };
-    const empty = () => Object.keys(planned).filter((k) => planned[k] !== null && planned[k] !== undefined && d[k] === '');
+    const planned = { weight: w, reps: targetReps(p.reps) };
+    // Повторы уже вписаны: вес в поле запишется и без кнопки.
+    const empty = () => Object.keys(planned).filter((k) => planned[k] !== null && planned[k] !== undefined && d[k] === '' && !(k === 'weight' && d.reps !== ''));
     const fillBtn = h('button', { type: 'button', class: 'btn btn--small lrow__fill', text: 'Как в плане', 'aria-label': `Как в плане: ${r.name}` });
     const offer = () => { fillBtn.style.visibility = empty().length ? '' : 'hidden'; };
     const fill = () => {
@@ -1956,7 +1964,7 @@ function tabLog(c) {
         r.note ? h('div', { class: 'lrow__prev', text: r.note }) : null),
       h('div', { class: 'small muted', text: 'Лучший подход' }),
       h('div', { class: 'lrow__inputs' },
-        num('weight', 'Вес, кг', { ph: p.weight ?? '' }), num('reps', repsUnit(p.reps), { ph: targetReps(p.reps) ?? '' }), num('rir', 'Запас'), num('pain', 'Боль 0–10')),
+        num('weight', 'Вес, кг', { ph: w ?? '' }), num('reps', repsUnit(p.reps), { ph: targetReps(p.reps) ?? '' }), num('rir', 'Запас'), num('pain', 'Боль 0–10')),
       h('label', {}, h('span', { class: 'prow__lbl', text: 'Комментарий' }), h('input', { class: 'input', value: d.comment, placeholder: 'Например: последний подход тяжело', oninput: (e) => { d.comment = e.target.value; keep(); } })),
       hintEl, actEl);
     offer();
@@ -1976,10 +1984,9 @@ function tabLog(c) {
     try {
       await busy(btn, 'Сохраняю…', async () => { for (const r of todo) {
         const d = drafts.get(r.id);
-        const p = planFor(r, sel.week, c, scheme);
         const n = (v) => (v === '' || v === null || v === undefined ? null : Number(v));
         const row = { client_id: c.id, plan_row_id: r.id, name: r.name, week: sel.week, workout: sel.workout, date: sel.date,
-          weight: d.weight === '' ? p.weight : n(d.weight), reps: n(d.reps), rir: n(d.rir), pain: n(d.pain), comment: d.comment || null };
+          weight: d.weight === '' ? fills.get(r.id) : n(d.weight), reps: n(d.reps), rir: n(d.rir), pain: n(d.pain), comment: d.comment || null };
         const { row: out } = await api('log', { row });
         const i = S.data.logs.findIndex((l) => l.id === out.id);
         if (i >= 0) S.data.logs[i] = out; else S.data.logs.unshift(out);
