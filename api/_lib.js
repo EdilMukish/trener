@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { libraryRow, libraryPatch } from '../library.js';
 
-export const VERSION = 'v74'; // менять вместе с APP_VERSION в app.js
+export const VERSION = 'v75'; // менять вместе с APP_VERSION в app.js
 
 export function send(res, status, data) {
   res.statusCode = status;

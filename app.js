@@ -16,7 +16,7 @@ import { smooth, fadeIn } from './motion.js';
 import { arcSvg, spectrum } from './arc.js';
 import { nameEn, nameRu, youtubeSearch, nameHas, norm } from './names-en.js';
 
-const APP_VERSION = 'v74'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v75'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 

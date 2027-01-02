@@ -23,6 +23,8 @@ async function claude({ system = SYSTEM, messages, schema, max_tokens }) {
   const data = await r.json().catch(() => ({}));
   if (!r.ok) {
     const msg = data?.error?.message || `Ошибка ${r.status}`;
+    // Кончились деньги на счёте ключа: повтор не поможет, поэтому говорим, что сделать (402 кабинет показывает как есть).
+    if (data?.error?.type === 'billing_error' || /credit balance/i.test(msg)) throw new HttpError(402, 'На счёте Anthropic закончились деньги. Пополни баланс на platform.claude.com и повтори.');
     throw new HttpError(r.status === 401 ? 500 : 502, r.status === 401 ? 'Ключ ANTHROPIC_API_KEY не подошёл. Проверь его в Vercel.' : `ИИ: ${msg}`);
   }
   if (data.stop_reason === 'refusal') throw new HttpError(502, 'ИИ: модель отказалась отвечать (refusal)');
