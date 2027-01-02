@@ -1,0 +1,80 @@
+/*
+Paper Fold: три листа по очереди приподнимаются по диагонали и ложатся на место.
+Загрузчик для ожидания, длина которого неизвестна.
+
+Source and license: Original by UI Moments · MIT
+https://guanmo-ai.github.io/ui-moments/#paper-fold
+Изменено для trainee: переменные с приставкой --pf- (--ink в проекте уже занят),
+цвет по умолчанию берётся у текста, добавлены подпись и обёртка.
+
+MIT License
+
+Copyright (c) 2026 guanmo-ai
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+*/
+
+/* Настройки: --pf-size, --pf-color (без него цвет текста), --pf-period (один круг). */
+/* :where без веса: отступы пузыря чата и других обёрток главнее. */
+:where(.um-loader) { display: grid; justify-items: center; gap: 8px; padding: 8px 0; text-align: center; }
+/* min-height держит строку, пока текст ещё не вставлен: иначе чат не докручивается до подписи. */
+.um-loader__text { min-height: 1.5em; color: var(--muted, inherit); font-size: 14px; line-height: 1.5; }
+.um-loader__text--hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.um-paper-fold {
+  display: grid;
+  place-items: center;
+  position: relative;
+  width: var(--pf-size, 69px);
+  aspect-ratio: 1;
+  margin-top: calc(var(--pf-size, 69px) * .25); /* верхний лист поднимается выше квадрата */
+  color: var(--pf-color, currentColor);
+  perspective: calc(var(--pf-size, 69px) * 1.7);
+  transform-style: preserve-3d;
+}
+.um-paper-fold .leaf {
+  grid-area: 1 / 1;
+  width: 55%;
+  height: 65%;
+  border: 1px solid currentColor;
+  border-radius: 8% 18% 16% 9%;
+  background: color-mix(in srgb, currentColor var(--pf-ink), transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 16%, transparent);
+  transform-origin: 8% 88%;
+  transform: translate(18%, var(--pf-shift)) rotateZ(-38deg) rotateY(0deg);
+}
+.um-paper-fold .leaf-back { --pf-shift: 14%; --pf-delay: -0.03s; --pf-ink: 20%; }
+.um-paper-fold .leaf-middle { --pf-shift: 0%; --pf-delay: calc(var(--pf-period, 2.4s) * -.065); --pf-ink: 37%; }
+.um-paper-fold .leaf-front { --pf-shift: -14%; --pf-delay: calc(var(--pf-period, 2.4s) * -.13); --pf-ink: 67%; }
+.um-paper-fold .leaf-front::after {
+  content: '';
+  position: absolute;
+  inset: 16% 20% 66%;
+  border-block: 1px solid currentColor;
+  opacity: .55;
+}
+/* С «уменьшить движение» листы лежат: это та же поза, что в начале круга. */
+@media (prefers-reduced-motion: no-preference) {
+  .um-paper-fold .leaf { animation: um-open-leaf var(--pf-period, 2.4s) cubic-bezier(.58,.03,.24,.99) var(--pf-delay) infinite; }
+}
+@keyframes um-open-leaf {
+  0%, 15%, 90%, 100% { transform: translate(18%, var(--pf-shift)) rotateZ(-38deg) rotateY(0deg); }
+  49% { transform: translate(22%, calc(var(--pf-shift) * 1.55 - 12%)) rotateZ(-52deg) rotateY(-68deg); }
+  72% { transform: translate(18%, var(--pf-shift)) rotateZ(-34deg) rotateY(8deg); }
+}

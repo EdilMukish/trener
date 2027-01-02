@@ -1194,12 +1194,13 @@ body:has(> .tour) :is(.top, .demo-bar, .sheet) { view-transition-name: none !imp
 .cal { animation: cal-in var(--motion-150) var(--ease-out); }
 .cal.is-up { animation-name: cal-in-up; }
 .cal.is-closing { opacity: 0; transition: opacity var(--motion-150) var(--ease-in); pointer-events: none; }
-.confirm-row__text, .confirm-row__text ~ .btn, .ai-msg:last-child, .ai-opt { animation: vt-in var(--motion-200) var(--ease-out); }
+/* Пузырь ожидания (.sk-in) не сюда: эта анимация заменяла его проявление, и он оставался прозрачным. */
+.confirm-row__text, .confirm-row__text ~ .btn, .ai-msg:not(.sk-in):last-child, .ai-opt { animation: vt-in var(--motion-200) var(--ease-out); }
 @keyframes cal-in { from { opacity: 0; translate: 0 -4px; } }
 @keyframes cal-in-up { from { opacity: 0; translate: 0 4px; } }
 @media (prefers-reduced-motion: reduce) {
   .cal, .cal.is-up { animation-name: vt-in; }
-  .cal, .confirm-row__text, .confirm-row__text ~ .btn, .ai-msg:last-child, .ai-opt { animation-duration: var(--motion-100); }
+  .cal, .confirm-row__text, .confirm-row__text ~ .btn, .ai-msg:not(.sk-in):last-child, .ai-opt { animation-duration: var(--motion-100); }
 }
 
 /* ---------- «Сохранено» ---------- */

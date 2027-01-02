@@ -14,9 +14,10 @@ import { demoApi } from './demo.js';
 import { runTour } from './tour.js';
 import { smooth, fadeIn } from './motion.js';
 import { arcSvg, spectrum } from './arc.js';
+import { paperFold } from './paperfold.js';
 import { nameEn, nameRu, youtubeSearch, nameHas, norm } from './names-en.js';
 
-const APP_VERSION = 'v76'; // менять вместе с VERSION в api/_lib.js
+const APP_VERSION = 'v77'; // менять вместе с VERSION в api/_lib.js
 const PW_KEY = 'trener.pw';
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -2829,7 +2830,7 @@ function aiProgramSheet(c, m) {
   sheet(`ИИ: программа МЦ${m}`, body, (wrap) => {
     go.onclick = async () => {
       if (result) return apply(wrap);
-      body.replaceChildren(h('p', { class: 'muted', role: 'status', text: 'Составляю программу, это может занять до минуты…' }), skProgram(2, 3));
+      body.replaceChildren(paperFold({ label: 'Составляю программу, это может занять до минуты…', className: 'sk-in' }), skProgram(2, 3));
       fadeIn(body);
       try {
         const perWeek = Math.min(4, Math.max(1, Number(info.per_week) || 3));
@@ -2897,7 +2898,7 @@ function aiSwapSheet(c, r, place, flags, siblings) {
     h('p', { class: 'small', style: 'margin:0' }, 'Сейчас: ', h('b', { text: r.name })),
     field('Причина (необязательно)', reason), list), (wrap) => {
     go.onclick = async () => {
-      list.replaceChildren(skStatus('Подбираю замены…'), h('div', { class: 'sk-in', 'aria-hidden': 'true', style: 'display:grid;gap:8px' }, Array.from({ length: 3 }, () => h('div', { class: 'card sk-card' }, sk('50%', 16), sk('90%')))));
+      list.replaceChildren(paperFold({ label: 'Подбираю замены…', className: 'sk-in' }), h('div', { class: 'sk-in', 'aria-hidden': 'true', style: 'display:grid;gap:8px' }, Array.from({ length: 3 }, () => h('div', { class: 'card sk-card' }, sk('50%', 16), sk('90%')))));
       try {
         const ctx = { client: aiBase(c).client, flags, place, reason: reason.value.trim(), row: { name: r.name, pattern: rowPattern(c, r), workout: r.workout, sets: r.sets, reps: r.reps }, used: siblings.map((x) => x.name) };
         const { options } = await aiBusy(go, 'Подбираю…', () => ai('swap', { ctx })).catch((e) => { list.replaceChildren(); throw e; });
@@ -2920,8 +2921,8 @@ function aiReviewCard(c) {
   const btn = h('button', { class: 'btn btn--small', text: st ? 'Обновить разбор' : 'Разобрать прогресс' });
   btn.onclick = async () => {
     try {
-      const prev = out.hidden; const sk4 = skLines(4); out.hidden = true; out.after(sk4);
-      const { text } = await aiBusy(btn, 'Анализирую…', () => ai('review', { ctx: aiProgress(c) })).finally(() => { sk4.remove(); out.hidden = prev; });
+      const prev = out.hidden; const wait = [paperFold({ label: 'Анализирую записи…', className: 'sk-in' }), skLines(4)]; out.hidden = true; out.after(...wait);
+      const { text } = await aiBusy(btn, 'Анализирую…', () => ai('review', { ctx: aiProgress(c) })).finally(() => { wait.forEach((x) => x.remove()); out.hidden = prev; });
       AI.review[c.id] = { text }; out.textContent = text; btn.textContent = 'Обновить разбор'; out.hidden = false;
     } catch (e) { showError(e); }
   };
@@ -2949,7 +2950,7 @@ function tabChat(c) {
     box.value = ''; quickRow.remove();
     msgs.push({ role: 'user', content: text }); draw();
     try {
-      const typing = h('div', { class: 'ai-msg ai-msg--assistant sk-in', 'aria-hidden': 'true' }, sk('220px'), sk('160px', 12, 'margin-top:8px'));
+      const typing = paperFold({ label: 'Думаю над ответом…', className: 'ai-msg ai-msg--assistant sk-in' });
       list.append(typing); list.scrollTop = list.scrollHeight;
       const { text: answer } = await aiBusy(send, 'Думаю…', () => ai('chat', { ctx: aiProgress(c), messages: msgs })).finally(() => typing.remove());
       msgs.push({ role: 'assistant', content: answer });
